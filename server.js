@@ -26,6 +26,7 @@ const nvidiaClient = process.env.NVIDIA_API_KEY
       baseURL: 'https://integrate.api.nvidia.com/v1',
     })
   : null;
+const NVIDIA_MODEL = process.env.MODEL || 'openai/gpt-oss-20b';
 
 app.use(cors());
 app.use(express.json());
@@ -348,7 +349,7 @@ app.get('/api/ai/insight/:symbol', async (req, res) => {
   if (nvidiaClient) {
     try {
       const completion = await nvidiaClient.chat.completions.create({
-        model: 'meta/llama-3.3-70b-instruct',
+        model: NVIDIA_MODEL,
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 500,
         temperature: 0.4,
