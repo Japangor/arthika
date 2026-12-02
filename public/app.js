@@ -54,6 +54,56 @@ function dateShort(s) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 function spinner() { return '<div class="loading-screen"><span class="spinner"></span></div>'; }
+function signCls(v) { return num(v) >= 0 ? 'up' : 'down'; }
+function tri(v) { return `<span class="tri">${num(v) >= 0 ? '▲' : '▼'}</span>`; }
+/* Red/green change pill: ▲ +1.2% or ▲ +261 */
+function chgPill(v, { pct = true, dec = 2, prefix = '' } = {}) {
+  const x = num(v);
+  if (Number.isNaN(x)) return '';
+  return `<span class="chg-pill ${signCls(x)}">${tri(x)}${x >= 0 ? '+' : '-'}${prefix}${fmt(Math.abs(x), dec)}${pct ? '%' : ''}</span>`;
+}
+/* Labelled mini progress bar. width: 0–100; cls: up | down | neutral */
+function miniBar(label, width, cls, valueHTML) {
+  const w = Math.max(0, Math.min(100, num(width) || 0));
+  return `<div class="mb"><div class="k">${label}</div><div class="track"><span class="fill ${cls}" style="width:${w}%"></span></div><div class="v ${cls === 'neutral' ? '' : cls}">${valueHTML}</div></div>`;
+}
+/* Return % shown as a bar scaled against `scale` (abs % that fills the track). */
+function returnBar(label, v, scale) {
+  const x = num(v);
+  if (Number.isNaN(x)) return miniBar(label, 0, 'neutral', '—');
+  return miniBar(label, Math.max(4, (Math.abs(x) / scale) * 100), signCls(x), `${x >= 0 ? '+' : ''}${fmt(x, Math.abs(x) < 1 ? 2 : 1)}%`);
+}
+/* Today's candle (open / high / low / last) drawn from the quote itself — no history needed. */
+function candleSVG(o, h, l, c) {
+  [o, h, l, c] = [o, h, l, c].map(num);
+  if ([o, h, l, c].some(Number.isNaN) || h <= l) return '';
+  const H = 44, pad = 3, y = (v) => pad + ((h - v) / (h - l)) * (H - pad * 2);
+  const top = Math.min(y(o), y(c)), bot = Math.max(y(o), y(c));
+  const col = c >= o ? 'var(--green)' : 'var(--red)';
+  return `<svg class="candle" width="22" height="${H}" viewBox="0 0 22 ${H}" role="img" aria-label="Today's range: open ${fmt(o)}, high ${fmt(h)}, low ${fmt(l)}, last ${fmt(c)}">
+    <title>O ${fmt(o)} · H ${fmt(h)} · L ${fmt(l)} · Last ${fmt(c)}</title>
+    <line x1="11" x2="11" y1="${y(h)}" y2="${y(l)}" stroke="${col}" stroke-width="1.6" stroke-linecap="round"/>
+    <rect x="5" y="${top}" width="12" height="${Math.max(2, bot - top)}" rx="2.5" fill="${col}"/>
+  </svg>`;
+}
+function initials(sym, name) {
+  const w = String(name || sym || '?').replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const out = w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2);
+  return esc(out.toUpperCase());
+}
+/* NSE cash session, Mon–Fri 09:15–15:30 IST. Exchange holidays aren't known here, so it can say "open" on one. */
+function marketStatus() {
+  const ist = new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000);
+  const d = ist.getDay(), m = ist.getHours() * 60 + ist.getMinutes();
+  const open = d >= 1 && d <= 5 && m >= 555 && m <= 930;
+  return { open, date: ist.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) };
+}
+function heroHTML(title, sub, pill) {
+  return `<section class="hero">${pill || ''}<h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</section>`;
+}
+/* AI text arrives as plain text with occasional **bold** markdown. */
+function aiText(t) { return esc(t || 'Not available.').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); }
+const AI_DISCLAIMER = '<p class="ai-disclaimer">AI-generated and educational only — not investment advice. Arthika is not SEBI-registered. Do your own research before investing.</p>';
 function adSlot(placement, opts) {
   opts = opts || {};
   const slot = opts.slot || '4698617583';
@@ -75,7 +125,7 @@ document.addEventListener('click', (e) => {
 window.addEventListener('popstate', render);
 
 function setActiveNav(path) {
-  document.querySelectorAll('.topnav a').forEach((a) => {
+  document.querySelectorAll('.topnav a, .drawer-nav a').forEach((a) => {
     const href = a.getAttribute('href');
     a.classList.toggle('active', href === path || (href !== '/' && path.startsWith(href)));
   });
@@ -107,23 +157,37 @@ async function render() {
 /* ------------------------------------------------------------------ */
 /* Ticker (indices)                                                  */
 /* ------------------------------------------------------------------ */
+/* Market pulse strip: NSE indices, then world indices, commodities and FX. */
+let tickerLoaded = false;
 async function loadTicker() {
   const el = $('#ticker');
-  try {
-    const { data } = await api('/api/market/indices');
-    el.innerHTML = (data || []).map((i) => `
-      <span class="ti"><b>${esc(i.symbol_name || 'Index')}</b> ${fmt(i.last_trade_price ?? i.close)} ${pctHTML(i.change_percent)}</span>
-    `).join('');
-  } catch { el.innerHTML = ''; }
+  if (!el || tickerLoaded) return;
+  tickerLoaded = true;
+  const settle = (p) => api(p).then((r) => r.data).catch(() => null);
+  const [idx, glob, com] = await Promise.all([
+    settle('/api/market/indices'), settle('/api/market/global'), settle('/api/market/commodities'),
+  ]);
+  const list = [].concat(
+    idx || [],
+    (glob || []).filter((g) => !/YIELD/i.test(g.symbol_name || '')),
+    com?.commodities || [],
+    (com?.currencies || []).filter((c) => /INR|DOLLAR/.test(c.symbol_name || '')),
+  ).filter((i) => !Number.isNaN(num(i.change_percent)));
+  if (!list.length) { tickerLoaded = false; el.innerHTML = ''; return; }
+  el.innerHTML = list.map((i) => `
+    <span class="ti"><b>${esc(i.symbol_name || 'Index')}</b>
+      <span class="tv ${signCls(i.change_percent)}">${tri(i.change_percent)}${fmt(Math.abs(num(i.change_percent)))}%</span></span>`).join('');
 }
 
 /* ------------------------------------------------------------------ */
 /* Home                                                              */
 /* ------------------------------------------------------------------ */
 function stockRow(s) {
-  return `<div class="stock-row" data-go="/stocks/${esc((s.symbol || '').toLowerCase())}">
-    <div><div class="sym">${esc(s.symbol)}</div><div class="co">${esc(s.company_name || '')}</div></div>
-    <div class="r"><div>${money(s.ltp ?? s.close)}</div>${pctHTML(s.change_percent)}</div>
+  const sym = s.symbol || s.symbol_name || '';   // /api/recommend rows use symbol_name / last_trade_price
+  return `<div class="stock-row" data-go="/stocks/${esc(sym.toLowerCase())}">
+    <div class="l"><span class="avatar">${initials(sym, s.company_name)}</span>
+      <div style="min-width:0"><div class="sym">${esc(sym)}</div><div class="co">${esc(s.company_name || '')}</div></div></div>
+    <div class="r"><div class="mover-px">${money(s.ltp ?? s.last_trade_price ?? s.close)}</div>${pctHTML(s.change_percent)}</div>
   </div>`;
 }
 function bindGo(root) {
@@ -132,27 +196,27 @@ function bindGo(root) {
 }
 
 async function viewHome() {
+  const ms = marketStatus();
   app.innerHTML = `
-    <section class="hero">
-      <h1>Markets <em>Today</em></h1>
-      <p class="sub">Live NSE indices, movers &amp; intraday breadth</p>
-    </section>
-    <div id="indices" class="index-strip">${spinner()}</div>
-    <div class="two-col" style="margin-top:0.5rem">
-      <div class="panel"><h2>Top Gainers <a class="more" data-go="/top-gainers">All →</a></h2><div id="gainers" class="mover-list">${spinner()}</div></div>
-      <div class="panel"><h2>Top Losers <a class="more" data-go="/top-losers">All →</a></h2><div id="losers" class="mover-list">${spinner()}</div></div>
+    ${heroHTML('Markets Today', ms.date,
+      `<div class="live-pill ${ms.open ? 'live' : 'closed'}">${ms.open ? 'Markets Live' : 'Markets Closed'}</div>`)}
+    <div id="mkt-grid" class="mkt-grid">${spinner()}</div>
+    <div class="sec-head"><div><h2>Top Movers</h2><p>Biggest NSE gainers and losers today</p></div></div>
+    <div class="two-col">
+      <div class="panel"><h2>Top Gainers <a class="more" data-go="/top-gainers">View all →</a></h2><div id="gainers" class="mover-list">${spinner()}</div></div>
+      <div class="panel"><h2>Top Losers <a class="more" data-go="/top-losers">View all →</a></h2><div id="losers" class="mover-list">${spinner()}</div></div>
     </div>
     ${adSlot('home-mid')}
-    <div class="section-title">Explore</div>
+    <div id="heatmap"></div>
+    <div class="sec-head"><div><h2>Explore</h2><p>Calendars, scans and smart-money trackers</p></div><a class="link-more" data-link href="/discover">All tools →</a></div>
     <div id="home-disc" class="disc-grid"></div>
-    <div id="commodities"></div>
   `;
   bindGo(app);
   loadTicker();
-  loadIndices();
+  loadMarketGrid();
   loadMovers('/api/market/movers?type=gainers', 'gainers', 8);
   loadMovers('/api/market/movers?type=losers', 'losers', 8);
-  loadCommodities();
+  loadHeatmap();
   $('#home-disc').innerHTML = DISCOVER.slice(0, 4).map(discCard).join('');
   bindGo($('#home-disc'));
 }
@@ -163,48 +227,105 @@ function rangeBar(low, cur, high) {
   const pos = Math.max(0, Math.min(100, ((c - l) / (h - l)) * 100));
   return `<div class="range-bar"><span class="range-fill" style="width:${pos}%"></span><span class="range-dot" style="left:${pos}%"></span></div>`;
 }
-
-function breadthBar(adv, dec) {
-  const a = num(adv), d = num(dec);
-  if (Number.isNaN(a) || Number.isNaN(d) || (a + d) === 0) return '';
-  const ap = (a / (a + d)) * 100;
-  return `<div class="breadth"><div class="breadth-track"><span class="breadth-adv" style="width:${ap}%"></span></div>
-    <div class="breadth-lbl"><span class="up">▲ ${a}</span><span class="down">${d} ▼</span></div></div>`;
+function rangePos(low, cur, high) {
+  const l = num(low), c = num(cur), h = num(high);
+  if ([l, c, h].some(Number.isNaN) || h <= l) return NaN;
+  return Math.max(0, Math.min(100, ((c - l) / (h - l)) * 100));
 }
 
-async function loadIndices() {
-  const el = $('#indices');
-  try {
-    const { data } = await api('/api/market/indices');
-    const list = data || [];
-    if (!list.length) { el.innerHTML = ''; return; }
-    el.innerHTML = list.slice(0, 6).map((i) => {
-      const ltp = i.last_trade_price ?? i.close;
-      return `<div class="idx-card">
-        <div class="idx-name">${esc(i.symbol_name || 'Index')}</div>
-        <div class="idx-price">${fmt(ltp)}</div>
-        <div class="idx-chg">${pctHTML(i.change_percent)} <span class="muted">${num(i.change) >= 0 ? '+' : ''}${fmt(i.change)}</span></div>
-        ${rangeBar(i.low, ltp, i.high)}
-        ${breadthBar(i.advance, i.decline)}
-      </div>`;
-    }).join('');
-  } catch { el.innerHTML = ''; }
+/* One overview card. Bars use only fields the feed provides:
+   indices → 1D move, advances, declines; others → 1D move, day range, 52-week range. */
+function marketCard(i, label, go) {
+  const ltp = num(i.last_trade_price ?? i.close);
+  const chg = num(i.change);
+  const dec = Math.abs(ltp) < 1000 ? 2 : 0;
+  let bars;
+  const adv = num(i.advance), dcl = num(i.decline);
+  if (!Number.isNaN(adv) && !Number.isNaN(dcl) && adv + dcl > 0) {
+    const tot = adv + dcl;
+    bars = returnBar('1D', i.change_percent, 3)
+      + miniBar('Adv', (adv / tot) * 100, 'up', String(adv))
+      + miniBar('Dec', (dcl / tot) * 100, 'down', String(dcl));
+  } else {
+    const day = rangePos(i.low, ltp, i.high);
+    const y = num(i.high52) > 0 ? rangePos(i.low52, ltp, i.high52) : NaN;
+    bars = returnBar('1D', i.change_percent, 3)
+      + (Number.isNaN(day) ? '' : miniBar('Day', day, 'neutral', `${fmt(day, 0)}%`))
+      + (Number.isNaN(y) ? '' : miniBar('52W', y, 'neutral', `${fmt(y, 0)}%`));
+  }
+  return `<div class="mkt-card"${go ? ` data-go="${go}"` : ''}>
+    <div class="mc-top"><span class="mc-name" title="${esc(i.symbol_name)}">${esc(label || i.symbol_name)}</span>${chgPill(chg, { pct: false, dec: Math.abs(chg) < 100 ? 2 : 0 })}</div>
+    <div class="mc-mid"><span class="mc-val">${fmt(ltp, dec)}</span>${candleSVG(i.open, i.high, i.low, ltp)}</div>
+    <div class="mc-bars">${bars}</div>
+  </div>`;
 }
 
-function moverRow(s, maxAbs) {
+async function loadMarketGrid() {
+  const el = $('#mkt-grid');
+  const settle = (p) => api(p).then((r) => r.data).catch(() => null);
+  const [idx, glob, com] = await Promise.all([
+    settle('/api/market/indices'), settle('/api/market/global'), settle('/api/market/commodities'),
+  ]);
+  const find = (arr, re) => (arr || []).find((x) => re.test(x.symbol_name || ''));
+  const cards = (idx || []).slice(0, 4).map((i) => marketCard(i));
+  const extras = [
+    [find(com?.commodities, /^GOLD$/i), 'Gold ($/oz)', '/commodity-prices'],
+    [find(com?.commodities, /^CRUDE OIL$/i), 'Crude Oil ($)', '/commodity-prices'],
+    [find(glob, /S&P 500/i), 'S&P 500 Fut', '/global-markets'],
+    [find(com?.currencies, /^USD\/INR$/i), 'USD / INR', '/commodity-prices'],
+  ];
+  extras.forEach(([row, label, go]) => { if (row) cards.push(marketCard(row, label, go)); });
+  el.innerHTML = cards.join('') || '<p class="empty">Market data is unavailable right now.</p>';
+  bindGo(el);
+}
+
+function moverRow(s, maxAbs, rank) {
   const chg = num(s.change_percent) || 0;
   const cls = chg >= 0 ? 'up' : 'down';
   const w = maxAbs ? Math.max(6, Math.min(100, (Math.abs(chg) / maxAbs) * 100)) : 0;
   return `<div class="mover" data-go="/stocks/${esc((s.symbol || '').toLowerCase())}">
-    <div class="mover-top">
-      <span class="mover-sym">${esc(s.symbol)}</span>
-      <span class="mover-px">${money(s.ltp ?? s.close)}</span>
-    </div>
-    <div class="mover-bar-row">
+    <span class="rank">${rank}</span>
+    <span class="avatar">${initials(s.symbol, s.company_name)}</span>
+    <div class="mover-main">
+      <div class="mover-sym">${esc(s.symbol)}</div>
+      ${s.company_name ? `<div class="mover-co">${esc(s.company_name)}</div>` : ''}
       <div class="mover-bar"><span class="mover-fill ${cls}" style="width:${w}%"></span></div>
-      <span class="${cls} mover-pct">${chg >= 0 ? '+' : ''}${fmt(chg)}%</span>
+    </div>
+    <div class="mover-r">
+      <div class="mover-px">${money(s.ltp ?? s.close)}</div>
+      <div class="${cls} mover-pct">${tri(chg)}${chg >= 0 ? '+' : ''}${fmt(chg)}%</div>
     </div>
   </div>`;
+}
+
+/* NIFTY 50 heatmap from /api/market/heatmap (daily / weekly / monthly change per stock). */
+async function loadHeatmap() {
+  const el = $('#heatmap');
+  let map;
+  try { map = (await api('/api/market/heatmap')).data || {}; } catch { return; }
+  const syms = Object.keys(map);
+  if (!syms.length) return;
+  const periods = [['daily', '1D'], ['weekly', '1W'], ['monthly', '1M']];
+  el.innerHTML = `<div class="sec-head"><div><h2>NIFTY 50 Heatmap</h2><p>Constituent moves, strongest first</p></div>
+      <div class="seg" id="heat-seg">${periods.map(([k, l], i) => `<button data-p="${k}" class="${i ? '' : 'active'}">${l}</button>`).join('')}</div></div>
+    <div class="heat-grid" id="heat-grid"></div>`;
+  const draw = (p) => {
+    const rows = syms.map((s) => ({ s, v: num(map[s][p]) })).filter((r) => !Number.isNaN(r.v)).sort((a, b) => b.v - a.v);
+    const scale = p === 'daily' ? 3 : p === 'weekly' ? 6 : 12;
+    $('#heat-grid').innerHTML = rows.map(({ s, v }) => {
+      const a = Math.min(1, Math.abs(v) / scale);
+      const col = v >= 0 ? 'var(--green)' : 'var(--red)';
+      return `<div class="heat-tile" data-go="/stocks/${esc(s.toLowerCase())}" style="background:color-mix(in srgb, ${col} ${Math.round(10 + a * 55)}%, var(--surface))">
+        <b>${esc(s)}</b><span>${v >= 0 ? '+' : ''}${fmt(v)}%</span></div>`;
+    }).join('');
+    bindGo($('#heat-grid'));
+  };
+  $('#heat-seg').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    $('#heat-seg .active')?.classList.remove('active');
+    b.classList.add('active');
+    draw(b.dataset.p);
+  }));
+  draw('daily');
 }
 
 async function loadMovers(path, id, cap) {
@@ -214,7 +335,7 @@ async function loadMovers(path, id, cap) {
     const list = (data || []).slice(0, cap);
     if (!list.length) { el.innerHTML = '<p class="empty">No data right now.</p>'; return; }
     const maxAbs = Math.max(...list.map((s) => Math.abs(num(s.change_percent) || 0)), 1);
-    el.innerHTML = list.map((s) => moverRow(s, maxAbs)).join('');
+    el.innerHTML = list.map((s, i) => moverRow(s, maxAbs, i + 1)).join('');
     bindGo(el);
   } catch { el.innerHTML = '<p class="empty">Unavailable.</p>'; }
 }
@@ -239,14 +360,14 @@ async function loadRecommend() {
 }
 
 async function viewAiScreener() {
-  app.innerHTML = `<section class="hero">
-    <h1>AI <em>Stock Screener</em></h1>
-    <p class="sub">Screen NSE stocks live, then open any share for AI-powered insights.</p>
-  </section>
-  <div class="panel"><h2>AI Buy Picks</h2><div id="recommend" class="mover-list">${spinner()}</div></div>
-  ${adSlot('ai-screener-mid')}
-  <div class="panel"><h2>Value stocks to screen</h2><div id="ai-value">${spinner()}</div></div>
-  <p class="muted" style="margin-top:1rem">Educational only — not investment advice. <a data-link href="/stock-screener">Open full screener →</a></p>`;
+  app.innerHTML = `${heroHTML('AI Stock Screener', 'Screen NSE stocks live, then open any share for an AI-written read on it.',
+      '<div class="live-pill">✦ AI Insights</div>')}
+  <div class="two-col">
+    <div class="panel"><h2>AI Buy Signals</h2><div id="recommend" class="mover-list">${spinner()}</div></div>
+    <div class="panel"><h2>Value stocks to screen <a class="more" data-link href="/stock-screener">Screener →</a></h2><div id="ai-value">${spinner()}</div></div>
+  </div>
+  ${AI_DISCLAIMER}
+  ${adSlot('ai-screener-mid')}`;
   bindGo(app);
   loadTicker();
   loadRecommend();
@@ -259,8 +380,7 @@ async function viewAiScreener() {
 }
 
 async function viewNews() {
-  app.innerHTML = `<section class="hero"><h1>Markets <em>News</em></h1>
-    <p class="sub">Indian stocks, IPO, commodities, global markets &amp; fintech headlines.</p></section>
+  app.innerHTML = `${heroHTML('Markets News', 'Indian stocks, IPO, commodities, global markets &amp; fintech headlines.')}
     ${adSlot('news-top')}
     <div id="news-list">${spinner()}</div>`;
   bindGo(app);
@@ -272,23 +392,10 @@ async function viewNews() {
     el.innerHTML = '<div class="news-feed">' + data.map((n) =>
       `<a class="news-item" href="${esc(n.link)}" target="_blank" rel="noopener">
         <div class="news-title">${esc(n.title)}</div>
-        <div class="news-meta">${esc(n.source)}${n.excerpt ? ' · ' + esc(n.excerpt.slice(0, 100)) : ''}</div>
+        <div class="news-meta"><span class="news-src">${esc(n.source)}</span>${n.excerpt ? ' · ' + esc(n.excerpt.slice(0, 120)) : ''}</div>
       </a>`).join('') + '</div>';
   } catch { el.innerHTML = '<p class="empty">Could not load news.</p>'; }
 }
-async function loadCommodities() {
-  const el = $('#commodities');
-  try {
-    const { data } = await api('/api/market/commodities');
-    const list = (data?.commodities || []).concat(data?.currencies || []);
-    if (!list.length) { el.innerHTML = ''; return; }
-    el.innerHTML = '<div class="section-title">Commodities &amp; Currencies</div><div class="chip-strip">' +
-      list.map((c) => `<div class="quote-chip"><span class="qc-name">${esc(c.symbol_name)}</span>
-        <span class="qc-px">${fmt(c.last_trade_price ?? c.close)}</span>${pctHTML(c.change_percent)}</div>`).join('') +
-      '</div>';
-  } catch { el.innerHTML = ''; }
-}
-
 /* ------------------------------------------------------------------ */
 /* Screener                                                          */
 /* ------------------------------------------------------------------ */
@@ -301,10 +408,10 @@ let screenerSort = { key: 'change_percent', dir: -1 };
 
 async function viewScreener(initial = 'all') {
   app.innerHTML = `
-    <section class="hero"><h1>Stock <em>Screener</em></h1><p class="sub">Filter the full NSE universe by momentum, value, dividend & size.</p></section>
+    ${heroHTML('Stock Screener', 'Filter the full NSE universe by momentum, value, dividend &amp; size.')}
     <div class="toolbar" id="filters">${FILTERS.map(([v, l]) =>
       `<span class="chip ${v === initial ? 'active' : ''}" data-f="${v}">${l}</span>`).join('')}</div>
-    <input type="search" id="scr-search" placeholder="Filter loaded results…" style="width:100%;padding:0.6rem 1rem;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);margin-bottom:1rem">
+    <input type="search" id="scr-search" class="field" placeholder="Filter loaded results…" aria-label="Filter loaded results">
     ${adSlot('screener-top')}
     <div id="scr-table">${spinner()}</div>
   `;
@@ -355,7 +462,7 @@ function screenerTable(list) {
     ['market_cap', 'Mkt Cap (Cr)'], ['pe', 'P/E'], ['dividend_yield', 'Div%'], ['volume', 'Volume'],
   ];
   return `<div class="table-wrap"><table class="data"><thead><tr>${
-    cols.map(([k, l]) => `<th data-k="${k}">${l}</th>`).join('')
+    cols.map(([k, l]) => `<th data-k="${k}" class="${screenerSort.key === k ? 'sorted' : ''}">${l}${screenerSort.key === k ? (screenerSort.dir === -1 ? ' ↓' : ' ↑') : ''}</th>`).join('')
   }</tr></thead><tbody>${
     list.map((s) => `<tr data-go="/stocks/${esc((s.symbol || '').toLowerCase())}">
       <td><strong>${esc(s.symbol)}</strong><div class="co">${esc(s.company_name || '')}</div></td>
@@ -388,7 +495,7 @@ function discCard(d) {
     <h3>${d.title}</h3><p>${d.desc}</p></div>`;
 }
 function viewDiscover() {
-  app.innerHTML = `<section class="hero"><h1><em>Discover</em></h1><p class="sub">IPOs, results, ban list, insider trades, patterns & global markets.</p></section>
+  app.innerHTML = `${heroHTML('Discover', 'IPOs, results, ban list, insider trades, patterns &amp; global markets.')}
     <div class="disc-grid">${DISCOVER.map(discCard).join('')}</div>
     ${adSlot('discover-bottom')}`;
   bindGo(app);
@@ -407,7 +514,7 @@ const FEED_API = {
 async function viewFeed(type) {
   const meta = DISCOVER.find((d) => d.type === type) || { title: 'Feed' };
   app.innerHTML = `<div class="crumbs"><a data-link href="/discover">Discover</a> › ${meta.title}</div>
-    <section class="hero" style="padding-top:0"><h1>${meta.title}</h1></section>${adSlot('feed-top')}<div id="feed">${spinner()}</div>`;
+    ${heroHTML(meta.title, meta.desc || '')}${adSlot('feed-top')}<div id="feed">${spinner()}</div>`;
   bindGo(app);
   loadTicker();
   const el = $('#feed');
@@ -500,15 +607,25 @@ async function viewStock(symbol) {
   }
   const q = overview.quote || {};
   const rec = (overview.recommendation || 'hold').toLowerCase();
+  const rng = (label, lo, hi) => {
+    if (Number.isNaN(rangePos(lo, q.ltp, hi))) return '';
+    return `<div class="rng"><div class="lbl"><span>${label} low <b>${money(lo)}</b></span><span>high <b>${money(hi)}</b></span></div>${rangeBar(lo, q.ltp, hi)}</div>`;
+  };
   $('#stk-head').innerHTML = `<div class="stock-head">
-    <div>
-      <div class="nm">${esc(overview.company_name || symbol)}</div>
-      <div class="meta">NSE: ${esc(symbol)} · ${esc(q.cap_category || '—')} <span class="pill ${rec}">${esc(rec)}</span></div>
+    <div class="sh-row">
+      <div class="sh-id">
+        <span class="avatar lg">${initials(symbol, overview.company_name)}</span>
+        <div style="min-width:0">
+          <h1 class="nm">${esc(overview.company_name || symbol)}</h1>
+          <div class="meta">NSE: ${esc(symbol)} · ${esc(q.cap_category || '—')} <span class="pill ${esc(rec)}" title="Model signal — educational only, not advice">${esc(rec)}</span></div>
+        </div>
+      </div>
+      <div class="px-row">
+        <div class="px">${money(q.ltp)}</div>
+        <div>${chgPill(q.change_percent)} <span class="muted">${num(q.change) >= 0 ? '+' : '−'}${money(Math.abs(num(q.change)))} today</span></div>
+      </div>
     </div>
-    <div class="px-row">
-      <div class="px">${money(q.ltp)}</div>
-      <div>${pctHTML(q.change_percent)} <span class="muted">(${money(q.change)})</span></div>
-    </div>
+    <div class="sh-range">${rng('Day', q.low, q.high)}${rng('52W', q.low52, q.high52)}</div>
   </div>`;
 
   const tabsEl = $('#stk-tabs');
@@ -542,12 +659,10 @@ async function renderStockTab(tab, symbol, ov) {
             ${metric('Market Cap', crore(q.market_cap))}
           </div>
           <div class="section-title">Returns</div>
-          <div class="returns-row">
-            ${['return_1d:1D', 'return_5d:1W', 'return_1m:1M', 'return_6m:6M', 'return_1y:1Y', 'return_5y:5Y'].map((p) => {
-              const [k, l] = p.split(':');
-              return `<div class="rt"><div class="k">${l}</div><div class="v">${pctHTML(ret[k])}</div></div>`;
-            }).join('')}
-          </div>
+          <div class="returns-card"><div class="returns-row">
+            ${[['return_1d', '1D', 5], ['return_5d', '1W', 10], ['return_1m', '1M', 20], ['return_6m', '6M', 50], ['return_1y', '1Y', 100], ['return_5y', '5Y', 300]]
+              .map(([k, l, sc]) => returnBar(l, ret[k], sc)).join('')}
+          </div></div>
           <div class="section-title">AI Snapshot</div>
           <div id="ai-teaser" class="ai-box"><span class="spinner"></span></div>`;
       }
@@ -580,8 +695,9 @@ async function renderStockTab(tab, symbol, ov) {
       }
       case 'AI Insight': {
         const { data } = await api(`/api/ai/insight/${symbol}`);
-        return `<div class="ai-box"><h3>✦ AI Insight</h3><p>${esc(data?.insight || 'Not available.')}</p>
-          <div class="ai-cta" data-go="/screener">Get full AI insights in the Arthika app</div></div>`;
+        return `<div class="ai-box"><h3>✦ AI Insight</h3><p>${aiText(data?.insight)}</p>
+          ${AI_DISCLAIMER}
+          <a class="ai-cta" href="${PLAY_URL}" target="_blank" rel="noopener">Get full AI insights in the Arthika app</a></div>`;
       }
       case 'About':
         return `<div class="panel"><h2>${esc(ov.company_name || symbol)}</h2>
@@ -606,7 +722,7 @@ async function attachAITeaser(root, symbol) {
   if (!el) return;
   try {
     const { data } = await api(`/api/ai/insight/${symbol}`);
-    el.innerHTML = `<h3>✦ AI Read</h3><p>${esc(data?.insight || 'Not available.')}</p>`;
+    el.innerHTML = `<h3>✦ AI Read</h3><p>${aiText(data?.insight)}</p>${AI_DISCLAIMER}`;
   } catch { el.innerHTML = '<p class="muted">AI insight unavailable.</p>'; }
 }
 
@@ -720,6 +836,40 @@ function mountInstallBanner() {
     } catch {}
   });
 }
+
+/* ------------------------------------------------------------------ */
+/* Theme toggle, drawer menu, search submit                          */
+/* ------------------------------------------------------------------ */
+function isDark() {
+  const t = document.documentElement.getAttribute('data-theme');
+  if (t) return t === 'dark';
+  return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+$('#theme-btn')?.addEventListener('click', () => {
+  const next = isDark() ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('arthika.theme', next); } catch {}
+});
+
+const drawer = $('#drawer');
+const scrim = $('#drawer-scrim');
+function setDrawer(open) {
+  if (!drawer) return;
+  drawer.classList.toggle('open', open);
+  drawer.setAttribute('aria-hidden', String(!open));
+  scrim?.classList.toggle('hidden', !open);
+  $('#menu-btn')?.setAttribute('aria-expanded', String(open));
+  if (open) drawer.querySelector('a')?.focus();
+}
+$('#menu-btn')?.addEventListener('click', () => setDrawer(!drawer.classList.contains('open')));
+$('#drawer-close')?.addEventListener('click', () => setDrawer(false));
+scrim?.addEventListener('click', () => setDrawer(false));
+drawer?.addEventListener('click', (e) => { if (e.target.closest('a')) setDrawer(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
+
+$('.search-wrap')?.addEventListener('submit', () => {
+  searchResults.querySelector('[data-go]')?.click();
+});
 
 /* boot */
 render();
