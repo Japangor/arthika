@@ -7,9 +7,19 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const app = $('#app');
 const cache = new Map();
 
+function proToken() {
+  try { return localStorage.getItem('arthika_pro_token') || ''; } catch (e) { return ''; }
+}
 async function api(path) {
   if (cache.has(path)) return cache.get(path);
-  const r = await fetch(path);
+  const headers = {};
+  const token = proToken();
+  if (token) headers['X-Pro-Token'] = token;
+  let url = path;
+  if (token && (path.includes('/api/ai/insight') || path.includes('/api/recommend'))) {
+    url += (path.includes('?') ? '&' : '?') + 'pro=1';
+  }
+  const r = await fetch(url, { headers });
   if (!r.ok) throw new Error(r.status + ' ' + r.statusText);
   const j = await r.json();
   cache.set(path, j);
@@ -114,6 +124,19 @@ function adSlot(placement, opts) {
 /* ------------------------------------------------------------------ */
 /* Router                                                            */
 /* ------------------------------------------------------------------ */
+function trackPage(path) {
+  const title = document.title || 'Arthika';
+  if (typeof gtag === 'function') {
+    gtag('event', 'page_view', {
+      page_path: path + (location.search || ''),
+      page_title: title,
+      page_location: location.origin + path + (location.search || ''),
+    });
+  }
+}
+function setPageTitle(title) {
+  document.title = title;
+}
 function go(path) {
   history.pushState({}, '', path);
   render();
@@ -134,8 +157,15 @@ function setActiveNav(path) {
 async function render() {
   const path = location.pathname;
   setActiveNav(path);
+  if (path === '/screener' || path === '/stock-screener' || path === '/free-stock-screener' || path === '/nse-stock-screener' || path === '/indian-stock-screener' || path === '/online-stock-screener') setPageTitle('Stock Screener | Arthika');
+  else if (path === '/ai-stock-screener' || path === '/ai-screener' || path === '/ai-stock-screening' || path === '/stock-screener-ai' || path === '/nse-ai-stock-screener') setPageTitle('AI Stock Screener | Arthika');
+  else if (path === '/news' || path === '/market-news' || path === '/stock-news') setPageTitle('Market News | Arthika');
+  else if (path === '/gainers' || path === '/top-gainers') setPageTitle('Top Gainers | Arthika');
+  else if (path === '/losers' || path === '/top-losers') setPageTitle('Top Losers | Arthika');
+  else if (path === '/' || path === '') setPageTitle('Arthika — AI Stock Screener & Free NSE Stock Screener | Live Markets');
+  trackPage(path);
   const stock = path.match(/^\/stocks\/([a-z0-9&.-]+)/i);
-  if (stock) return viewStock(stock[1].toUpperCase());
+  if (stock) { setPageTitle(`${stock[1].toUpperCase()} | Arthika`); return viewStock(stock[1].toUpperCase()); }
   const disc = path.match(/^\/discover\/([a-z]+)/i);
   if (disc) return viewFeed(disc[1]);
   if (path === '/screener' || path === '/stock-screener' || path === '/free-stock-screener' || path === '/nse-stock-screener' || path === '/indian-stock-screener' || path === '/online-stock-screener') return viewScreener('value');

@@ -8,9 +8,16 @@
     "dev": "node --watch server.js",
     "build": "echo \"Arthika build complete\" && exit 0",
     "indexnow": "node -e \"require('./indexNow').submitIndexNow().then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e);process.exit(1)})\"",
-    "indexing": "node scripts/submit_google_indexing.js"
+    "indexing": "node scripts/submit_google_indexing.js",
+    "stripe:setup": "node scripts/stripe-setup.js"
   },
-  "keywords": ["stocks", "screener", "nse", "markets", "arthika"],
+  "keywords": [
+    "stocks",
+    "screener",
+    "nse",
+    "markets",
+    "arthika"
+  ],
   "author": "GJam Technologies (gjam.in)",
   "license": "ISC",
   "dependencies": {
@@ -19,6 +26,7 @@
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
     "googleapis": "^144.0.0",
-    "openai": "^6.18.0"
+    "openai": "^6.18.0",
+    "stripe": "^17.7.0"
   }
 }

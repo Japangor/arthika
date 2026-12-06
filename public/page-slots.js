@@ -30,6 +30,7 @@
   function isAdFree() {
     if (document.documentElement.classList.contains('ad-free')) return true;
     if (document.body && document.body.classList.contains('ad-free')) return true;
+    if (document.documentElement.dataset.pro === '1') return true;
     try {
       if (localStorage.getItem('arthika_adfree')) return true;
     } catch (e) { /* ignore */ }

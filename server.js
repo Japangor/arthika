@@ -29,7 +29,25 @@ const nvidiaClient = process.env.NVIDIA_API_KEY
 const NVIDIA_MODEL = process.env.MODEL || 'openai/gpt-oss-20b';
 
 app.use(cors());
+
+// Stripe webhooks need the raw body — mount before express.json().
+const billing = require('./billing');
+billing.mountWebhook(app);
+
 app.use(express.json());
+app.use('/api/billing', billing.createRouter());
+app.get(['/pricing', '/pricing/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'pricing.html'));
+});
+
+function requestIsPro(req) {
+  if (req.query.pro === '1' || req.query.pro === 'true') return true;
+  const token =
+    (req.headers.authorization && String(req.headers.authorization).replace(/^Bearer\s+/i, '')) ||
+    req.headers['x-pro-token'] ||
+    req.query.token;
+  return billing.stripe.isProToken(token);
+}
 
 // SEO routes before static
 registerSEOPages(app);
@@ -211,7 +229,7 @@ app.get('/api/search', async (req, res) => {
 // --- Recommendations (free cap) ---
 app.get('/api/recommend', async (req, res) => {
   try {
-    const pro = req.query.pro === '1' || req.query.pro === 'true';
+    const pro = requestIsPro(req);
     const raw = await stock.getRecommendations();
     const cap = pro ? 999 : 5;
     res.json({
@@ -325,7 +343,7 @@ const aiCache = new Map();
 
 app.get('/api/ai/insight/:symbol', async (req, res) => {
   const s = stock.sym(req.params.symbol);
-  const pro = req.query.pro === '1' || req.query.pro === 'true';
+  const pro = requestIsPro(req);
   const cacheKey = `${s}:${new Date().toISOString().slice(0, 10)}`;
 
   try {
