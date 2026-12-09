@@ -5,6 +5,7 @@
 const SITE_URL = (process.env.SITE_URL || 'https://arthika.rail24.in').replace(/\/$/, '');
 const INDEXNOW_KEY = process.env.ARTHIKA_INDEXNOW_KEY || 'b2c3d4e5f60718293a4b5c6d7e8f90a1';
 const HOST = SITE_URL.replace(/^https?:\/\//, '');
+const { allSharePriceBrandPaths } = require('./seoPages');
 
 const HUB_PATHS = [
   '/',
@@ -20,6 +21,18 @@ const HUB_PATHS = [
   '/global-markets',
   '/commodity-prices',
   '/news',
+  '/news/topic/indian-stock-market',
+  '/news/topic/ipo-earnings',
+  '/news/topic/global-markets',
+  '/news/topic/commodities-gold-crude',
+  '/news/topic/banking-finance',
+  '/news/topic/rbi-macro',
+  '/news/topic/mutual-funds-sip',
+  '/news/topic/fii-dii-derivatives',
+  '/news/topic/forex-rupee',
+  '/news/topic/fintech-ai-investing',
+  '/pricing',
+  '/pricing/',
   '/screeners',
   '/sectors',
   '/discover',
@@ -32,15 +45,40 @@ const HUB_PATHS = [
   '/discover/global',
   '/discover/commodities',
   '/ipo',
+  '/ipo-calendar',
+  '/upcoming-ipo',
+  '/upcoming-ipos',
+  '/upcoming-ipo-list',
+  '/upcoming-ipo-in-india',
+  '/new-ipo',
+  '/ipo-open-today',
+  '/forthcoming-ipo',
+  '/top-losers',
+  '/top-losers-today',
+  '/nse-top-losers',
+  '/stock-losers',
   '/results-calendar',
   '/fno-ban-list',
+  '/fno-lot-size',
   '/stocks',
+  '/stocks/eternal',
+  '/stocks/zomato',
+  '/zomato-share-price',
   '/index/nifty-50',
   '/index/nifty-bank',
   '/index/nifty-it',
+  '/bank-nifty',
+  '/nifty-bank',
+  '/bank-nifty-stocks',
   '/stocks/sector/it',
   '/stocks/sector/bank',
   '/stocks/sector/pharma',
+  '/banking-stocks',
+  '/best-banking-stocks',
+  '/banking-stocks-list',
+  '/pharma-stocks',
+  '/top-pharma-stocks',
+  '/nse-pharma-stocks',
   '/high-dividend-stocks',
   '/value-stocks',
   '/large-cap-stocks',
@@ -56,7 +94,7 @@ async function postJson(url, body) {
 }
 
 async function submitIndexNow(extraPaths = []) {
-  const paths = [...new Set([...HUB_PATHS, ...extraPaths])];
+  const paths = [...new Set([...HUB_PATHS, ...allSharePriceBrandPaths(), ...extraPaths])];
   const urlList = paths.map((p) => (p.startsWith('http') ? p : `${SITE_URL}${p}`));
   const results = {};
 

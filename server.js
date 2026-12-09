@@ -12,6 +12,7 @@ const { submitIndexNow } = require('./indexNow');
 const stock = require('./stockData');
 const { registerSEOPages, robotsTxt, buildSitemap } = require('./seoPages');
 const { getNews } = require('./news');
+
 const { registerNotifyRoutes } = require('./notify');
 const { registerIapRoutes } = require('./iap');
 
@@ -32,9 +33,31 @@ app.use(cors());
 
 // Stripe webhooks need the raw body — mount before express.json().
 const billing = require('./billing');
+const { setAuth } = billing;
+const { createAuth } = require('./auth');
+const licenseStore = require('./billing/store');
 billing.mountWebhook(app);
 
+
+const auth = createAuth({
+  appId: 'arthika',
+  cookieName: process.env.COOKIE_NAME || 'arthika_s',
+  siteName: 'Arthika',
+  siteUrl: process.env.SITE_URL || 'https://arthika.in',
+  claimLicenseLookup: (token) => {
+    const lic = licenseStore.getByToken(token);
+    if (!lic || (lic.plan !== 'pro' && lic.status !== 'lifetime' && lic.status !== 'active')) return null;
+    return lic;
+  },
+});
+setAuth(auth);
+
 app.use(express.json());
+app.use('/api/auth', auth.router);
+app.get(['/account','/account/'], (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.type('html').send(auth.renderAccountPage({ siteName: 'Arthika', homeHref: '/', pricingHref: '/pricing/', appHref: '/' }));
+});
 app.use('/api/billing', billing.createRouter());
 app.get(['/pricing', '/pricing/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'pricing.html'));
@@ -62,9 +85,10 @@ app.get('/api/health', (_req, res) => {
 // --- Finance / markets news (free RSS aggregation) ---
 app.get('/api/news', async (req, res) => {
   try {
-    const limit = Math.min(parseInt(req.query.limit, 10) || 40, 80);
-    const data = await getNews(limit);
-    res.json({ status: 1, count: data.length, data });
+    const limit = Math.min(parseInt(req.query.limit, 10) || 40, 100);
+    const tag = (req.query.tag || req.query.topic || '').toString().trim() || null;
+    const data = await getNews(limit, tag);
+    res.json({ status: 1, count: data.length, tag: tag || null, data });
   } catch (e) {
     res.status(500).json({ status: 0, error: e.message });
   }

@@ -206,9 +206,16 @@ function relatedNav() {
     .map((t) => `<li><a href="/${t.slug}">${esc(t.linkText)}</a></li>`).join('');
   const sectors = SECTORS.slice(0, 8)
     .map((s) => `<li><a href="/stocks/sector/${s.slug}">${esc(s.linkText)}</a></li>`).join('');
+  const newsTopics = (() => {
+    try {
+      return require('./news').getNewsTopics().slice(0, 8)
+        .map((t) => `<li><a href="/news/topic/${t.slug}">${esc(t.linkText)}</a></li>`).join('');
+    } catch (_) { return ''; }
+  })();
   return `<nav aria-label="Explore"><h2>Explore Arthika</h2><ul>
     <li><a href="/ai-stock-screener">AI Stock Screener</a></li>
     <li><a href="/stock-screener">Free Stock Screener — NSE</a></li>
+    <li><a href="/pricing/">Arthika Pro — Plans &amp; Pricing</a></li>
     <li><a href="/app">Download the Arthika Android App</a></li>
     <li><a href="/news">Markets &amp; Stocks News</a></li>
     <li><a href="/intraday-trades">Intraday Trades Today</a></li>
@@ -222,6 +229,7 @@ function relatedNav() {
     <li><a href="/stocks">NSE Stock List</a></li>
     <li><a href="/discover">Discover — IPO, Insider, Patterns</a></li>
   </ul>
+  ${newsTopics ? `<h2>Finance news topics</h2><ul>${newsTopics}<li><a href="/news">All market news →</a></li></ul>` : ''}
   <h2>Popular stock screens</h2><ul>${themes}</ul>
   <h2>Stocks by sector</h2><ul>${sectors}
     <li><a href="/sectors">All sectors &amp; indices →</a></li>
@@ -360,30 +368,31 @@ const HUBS = [
   },
   {
     path: '/top-losers',
-    aliases: ['/losers'],
+    aliases: ['/losers', '/nse-top-losers', '/top-losers-today', '/stock-losers', '/nse-losers', '/top-losers-nse'],
     canonical: '/top-losers',
     crumb: [{ name: 'Home', path: '/' }, { name: 'Top Losers', path: '/top-losers' }],
-    title: 'Top Losers Today — NSE Live Stock Losers | Arthika',
-    desc: 'NSE top losers today with live prices and change %. See which Indian stocks are falling the most in real time.',
+    title: 'Top Losers Today NSE — Highest Fall Shares Live | Arthika',
+    desc: 'NSE top losers today — stocks with the highest fall in share price. Live % change, LTP and volume. Track top losers NSE right now.',
     h1: 'Top Losers Today — NSE',
-    intro: 'The biggest NSE losers today, ranked by intraday change percentage and updated live. Track which Indian stocks are under pressure right now.',
+    intro: 'NSE top losers today ranked by intraday % fall. See which Indian shares are down the most right now — refreshed live from the market feed.',
     section: async () => {
       const { losers } = await stock.getTopGainerLoser();
       return stockTableHtml(losers, 30);
     },
     faq: [
-      { q: 'Which stocks are the top losers today?', a: 'Arthika lists the NSE stocks with the largest intraday percentage declines, refreshed live from the exchange feed.' },
+      { q: 'Which stocks are the top losers today on NSE?', a: 'Arthika lists NSE stocks with the largest intraday percentage declines, refreshed live from the exchange feed.' },
+      { q: 'What does top losers NSE mean?', a: 'Top losers are stocks whose share price has fallen the most today versus the previous close, usually ranked by percentage change.' },
     ],
   },
   {
     path: '/ipo',
-    aliases: ['/ipo-calendar'],
+    aliases: ['/ipo-calendar', '/ipo-schedule', '/india-ipo-calendar'],
     canonical: '/ipo',
     crumb: [{ name: 'Home', path: '/' }, { name: 'IPO Calendar', path: '/ipo' }],
-    title: 'IPO Calendar 2026 — Live, Upcoming & Listed IPOs NSE/BSE | Arthika',
-    desc: 'IPO calendar with live, upcoming and recently listed IPOs on NSE and BSE — open and close dates, price bands and status. Track Indian IPOs in one place.',
-    h1: 'IPO Calendar — Live & Upcoming IPOs',
-    intro: 'Track every Indian IPO in one place — live, upcoming and recently listed issues on NSE and BSE with open and close dates, price bands and current status.',
+    title: 'IPO Calendar 2026 India — Upcoming IPO List, Open Today & Dates | Arthika',
+    desc: 'Upcoming IPO in India 2026 — live IPO open today, forthcoming IPO list, open/close dates and price bands on NSE & BSE. Free IPO calendar.',
+    h1: 'IPO Calendar — Upcoming & Live IPOs India',
+    intro: 'Upcoming IPO list for India with live and recently listed issues on NSE/BSE — open and close dates, price bands and status so you can track every IPO this week and this month.',
     section: async () => {
       const ipos = await stock.getIpoCalendar();
       const rows = (ipos || []).slice(0, 30).map((r) => `<tr>
@@ -393,7 +402,45 @@ const HUBS = [
       return rows ? `<table><thead><tr><th>Company</th><th>Exchange</th><th>Status</th><th>Open</th><th>Close</th><th>Price Band</th></tr></thead><tbody>${rows}</tbody></table>` : '';
     },
     faq: [
-      { q: 'What is an IPO calendar?', a: 'An IPO calendar lists upcoming, live and recently listed initial public offerings with their open/close dates and price bands so investors can plan applications.' },
+      { q: 'What is an upcoming IPO in India?', a: 'An upcoming IPO is a company planning to list on NSE/BSE. Arthika’s IPO calendar shows open/close dates, price bands and whether the issue is live, upcoming or listed.' },
+      { q: 'Which IPOs are open today?', a: 'Check the Status column for live/open issues on the IPO calendar. Dates update as exchanges publish new schedules.' },
+      { q: 'Where can I see the upcoming IPO list 2026?', a: 'Arthika lists forthcoming and live IPOs with dates and price bands in one IPO calendar for Indian markets.' },
+    ],
+  },
+  {
+    path: '/upcoming-ipo',
+    aliases: [
+      '/upcoming-ipos',
+      '/upcoming-ipo-list',
+      '/upcoming-ipo-in-india',
+      '/upcoming-ipos-in-india',
+      '/new-ipo',
+      '/new-ipos',
+      '/ipo-open-today',
+      '/ipo-this-week',
+      '/forthcoming-ipo',
+      '/upcoming-ipo-2026',
+    ],
+    canonical: '/upcoming-ipo',
+    crumb: [{ name: 'Home', path: '/' }, { name: 'Upcoming IPO', path: '/upcoming-ipo' }],
+    title: 'Upcoming IPO in India — List, Open Today & This Week (2026) | Arthika',
+    desc: 'Upcoming IPO list in India: IPO open today, forthcoming IPOs this week, new IPO dates and price bands on NSE/BSE. Free live IPO tracker.',
+    h1: 'Upcoming IPO in India — List & Dates',
+    intro: 'Looking for upcoming IPOs in India? Track IPO open today, this week’s new issues and forthcoming listings with open/close dates and price bands — updated from the exchange calendar.',
+    section: async () => {
+      const ipos = await stock.getIpoCalendar();
+      const rows = (ipos || []).slice(0, 30).map((r) => `<tr>
+        <td>${esc(r.company_name || r.symbol)}</td><td>${esc(r.exchange || '')}</td>
+        <td>${esc(r.ipo_status || '')}</td><td>${esc(r.start_date || '')}</td>
+        <td>${esc(r.end_date || '')}</td><td>${esc(r.price_range || '')}</td></tr>`).join('');
+      return rows
+        ? `<table><thead><tr><th>Company</th><th>Exchange</th><th>Status</th><th>Open</th><th>Close</th><th>Price Band</th></tr></thead><tbody>${rows}</tbody></table>
+           <p><a href="/ipo">Full IPO calendar →</a></p>`
+        : '';
+    },
+    faq: [
+      { q: 'When is the next upcoming IPO in India?', a: 'Open the upcoming IPO list on Arthika — companies with upcoming or live status show start and end dates as published for NSE/BSE.' },
+      { q: 'How do I find IPO open today?', a: 'Filter the table for live/open status, or check start and end dates that include today.' },
     ],
   },
   {
@@ -496,14 +543,18 @@ const HUBS = [
     title: 'Stock Market News India Today — NSE, IPO, Commodities & Global Headlines | Arthika',
     desc: 'Latest Indian stock market news — Nifty, Sensex, IPO, earnings, commodities, global markets and AI investing headlines aggregated from top finance sources.',
     h1: 'Stock Market News India Today',
-    intro: 'Latest headlines on Indian equities, IPOs, earnings, commodities, global markets and fintech — aggregated from Moneycontrol, Economic Times, Livemint and more. Updated throughout the trading day.',
+    intro: 'Latest headlines on Indian equities, IPOs, earnings, commodities, global markets and fintech — aggregated from Moneycontrol, Economic Times, Livemint, CNBC, Reuters cues and more. Updated throughout the trading day.',
     section: async () => {
-      const { getNews } = require('./news');
+      const { getNews, getNewsTopics } = require('./news');
       const items = await getNews(30);
-      return newsListHtml(items, 30);
+      const topics = getNewsTopics()
+        .map((t) => `<li><a href="/news/topic/${t.slug}">${esc(t.linkText)}</a></li>`)
+        .join('');
+      return `${newsListHtml(items, 30)}
+        <nav aria-label="News topics"><h2>Browse by topic</h2><ul>${topics}</ul></nav>`;
     },
     faq: [
-      { q: 'Where does Arthika get stock market news?', a: 'Headlines are aggregated from public RSS feeds including Moneycontrol, Economic Times, Livemint, Business Standard and Google News finance queries.' },
+      { q: 'Where does Arthika get stock market news?', a: 'Headlines are aggregated from public RSS feeds including Moneycontrol, Economic Times, Livemint, Business Standard, CNBC, BBC Business, MarketWatch and Google News finance queries for India and global markets.' },
       { q: 'Is market news updated live?', a: 'News refreshes every few minutes during market hours. Open any headline to read the full story on the original publisher site.' },
     ],
   },
@@ -667,6 +718,80 @@ const INDICES = [
     symbols: ['HINDUNILVR','ITC','NESTLEIND','BRITANNIA','DABUR','MARICO','GODREJCP','COLPAL','TATACONSUM','VBL'] },
 ];
 
+/**
+ * Brand share-price landing pages for high-intent queries
+ * ("hdfc bank share price", "infosys stock price", …).
+ * Each brand gets /{slug}-share-price + /{slug}-stock-price (+ /stocks/{slug} when needed).
+ */
+const SHARE_PRICE_BRANDS = [
+  { symbol: 'ETERNAL', brand: 'Zomato', note: 'Zomato trades as NSE:ETERNAL',
+    slugs: ['zomato'], faqExtra: [{ q: 'Is Zomato the same as Eternal on NSE?', a: 'Yes. Zomato Limited trades on NSE under the ticker ETERNAL after the company rebrand. Share price quotes for Zomato and Eternal refer to the same stock.' }] },
+  { symbol: 'RELIANCE', brand: 'Reliance', slugs: ['reliance', 'reliance-industries'] },
+  { symbol: 'HDFCBANK', brand: 'HDFC Bank', slugs: ['hdfc-bank', 'hdfcbank'] },
+  { symbol: 'ICICIBANK', brand: 'ICICI Bank', slugs: ['icici-bank', 'icicibank'] },
+  { symbol: 'INFY', brand: 'Infosys', slugs: ['infosys', 'infy'] },
+  { symbol: 'TCS', brand: 'TCS', slugs: ['tcs', 'tata-consultancy'] },
+  { symbol: 'ITC', brand: 'ITC', slugs: ['itc'] },
+  { symbol: 'LT', brand: 'Larsen & Toubro', slugs: ['larsen-toubro', 'lt'] },
+  { symbol: 'BHARTIARTL', brand: 'Bharti Airtel', slugs: ['airtel', 'bharti-airtel'] },
+  { symbol: 'SBIN', brand: 'SBI', slugs: ['sbi', 'state-bank-of-india'] },
+  { symbol: 'AXISBANK', brand: 'Axis Bank', slugs: ['axis-bank', 'axisbank'] },
+  { symbol: 'KOTAKBANK', brand: 'Kotak Bank', slugs: ['kotak-bank', 'kotak', 'kotak-mahindra-bank'] },
+  { symbol: 'HINDUNILVR', brand: 'Hindustan Unilever', slugs: ['hindustan-unilever', 'hul'] },
+  { symbol: 'BAJFINANCE', brand: 'Bajaj Finance', slugs: ['bajaj-finance'] },
+  { symbol: 'M&M', brand: 'Mahindra & Mahindra', slugs: ['mahindra', 'mahindra-and-mahindra', 'm-and-m'] },
+  { symbol: 'MARUTI', brand: 'Maruti Suzuki', slugs: ['maruti', 'maruti-suzuki'] },
+  { symbol: 'SUNPHARMA', brand: 'Sun Pharma', slugs: ['sun-pharma', 'sun-pharmaceutical'] },
+  { symbol: 'NTPC', brand: 'NTPC', slugs: ['ntpc'] },
+  { symbol: 'TATAMOTORS', brand: 'Tata Motors', slugs: ['tata-motors'] },
+  { symbol: 'HCLTECH', brand: 'HCL Tech', slugs: ['hcl-tech', 'hcltech', 'hcl'] },
+  { symbol: 'POWERGRID', brand: 'Power Grid', slugs: ['power-grid', 'powergrid'] },
+  { symbol: 'TITAN', brand: 'Titan', slugs: ['titan', 'titan-company'] },
+  { symbol: 'ULTRACEMCO', brand: 'UltraTech Cement', slugs: ['ultratech', 'ultratech-cement', 'ultra-tech-cement'] },
+  { symbol: 'ASIANPAINT', brand: 'Asian Paints', slugs: ['asian-paints', 'asianpaints'] },
+  { symbol: 'WIPRO', brand: 'Wipro', slugs: ['wipro'] },
+  { symbol: 'ADANIENT', brand: 'Adani Enterprises', slugs: ['adani-enterprises', 'adani-enterprise'] },
+  { symbol: 'ADANIPORTS', brand: 'Adani Ports', slugs: ['adani-ports', 'adani-port'] },
+  { symbol: 'ONGC', brand: 'ONGC', slugs: ['ongc'] },
+  { symbol: 'COALINDIA', brand: 'Coal India', slugs: ['coal-india', 'coalindia'] },
+  { symbol: 'NESTLEIND', brand: 'Nestle India', slugs: ['nestle', 'nestle-india'] },
+  { symbol: 'TATASTEEL', brand: 'Tata Steel', slugs: ['tata-steel', 'tatasteel'] },
+  { symbol: 'JSWSTEEL', brand: 'JSW Steel', slugs: ['jsw-steel', 'jswsteel'] },
+  { symbol: 'BAJAJFINSV', brand: 'Bajaj Finserv', slugs: ['bajaj-finserv'] },
+  { symbol: 'GRASIM', brand: 'Grasim', slugs: ['grasim', 'grasim-industries'] },
+  { symbol: 'HINDALCO', brand: 'Hindalco', slugs: ['hindalco'] },
+  { symbol: 'TECHM', brand: 'Tech Mahindra', slugs: ['tech-mahindra', 'techmahindra'] },
+  { symbol: 'DRREDDY', brand: "Dr Reddy's", slugs: ['dr-reddy', 'dr-reddys', 'dr-reddy-laboratories'] },
+  { symbol: 'CIPLA', brand: 'Cipla', slugs: ['cipla'] },
+  { symbol: 'BRITANNIA', brand: 'Britannia', slugs: ['britannia', 'britannia-industries'] },
+  { symbol: 'EICHERMOT', brand: 'Eicher Motors', slugs: ['eicher', 'eicher-motors'] },
+  { symbol: 'HEROMOTOCO', brand: 'Hero MotoCorp', slugs: ['hero-motocorp', 'hero'] },
+  { symbol: 'DIVISLAB', brand: "Divi's Lab", slugs: ['divis-lab', 'divis-laboratories', 'divis'] },
+  { symbol: 'APOLLOHOSP', brand: 'Apollo Hospitals', slugs: ['apollo-hospitals', 'apollo-hospital'] },
+  { symbol: 'BPCL', brand: 'BPCL', slugs: ['bpcl', 'bharat-petroleum'] },
+  { symbol: 'TATACONSUM', brand: 'Tata Consumer', slugs: ['tata-consumer', 'tata-consumer-products'] },
+  { symbol: 'INDUSINDBK', brand: 'IndusInd Bank', slugs: ['indusind-bank', 'indusind'] },
+  { symbol: 'BAJAJ-AUTO', brand: 'Bajaj Auto', slugs: ['bajaj-auto'] },
+  { symbol: 'SBILIFE', brand: 'SBI Life', slugs: ['sbi-life', 'sbi-life-insurance'] },
+  { symbol: 'HDFCLIFE', brand: 'HDFC Life', slugs: ['hdfc-life', 'hdfc-life-insurance'] },
+  { symbol: 'LTIM', brand: 'LTIMindtree', slugs: ['ltimindtree', 'lti-mindtree', 'ltim'] },
+  { symbol: 'SHRIRAMFIN', brand: 'Shriram Finance', slugs: ['shriram-finance', 'shriramfin'] },
+];
+
+function sharePricePaths(entry) {
+  const paths = [];
+  const symLower = String(entry.symbol).toLowerCase().replace(/&/g, '');
+  for (const slug of entry.slugs) {
+    paths.push(`/${slug}-share-price`, `/${slug}-stock-price`);
+    if (slug !== symLower) paths.push(`/stocks/${slug}`);
+  }
+  // Always include ticker share-price vanity too (reliance already covered; eternal needs zomato)
+  if (!entry.slugs.includes(symLower)) {
+    paths.push(`/${symLower}-share-price`, `/${symLower}-stock-price`);
+  }
+  return [...new Set(paths)];
+}
+
 /* ---- Generic renderer for a data-backed listing page ---- */
 function renderListing(res, { canonical, title, desc, h1, crumb, intro, items, faq, ldName }) {
   const table = stockTableHtml(items, 50);
@@ -719,6 +844,49 @@ function registerSEOPages(app) {
     for (const alias of hub.aliases || []) app.get(alias, handler);
   }
 
+  /* ---- News topic pages (/news/topic/:slug) — auto RSS + sitemap ---- */
+  try {
+    const { getNewsTopics, getNewsByTags } = require('./news');
+    for (const topic of getNewsTopics()) {
+      const crumb = [
+        { name: 'Home', path: '/' },
+        { name: 'News', path: '/news' },
+        { name: topic.linkText, path: `/news/topic/${topic.slug}` },
+      ];
+      const handler = async (req, res) => {
+        try {
+          const items = await getNewsByTags(topic.tags, 35);
+          const faq = [
+            { q: `What is covered in ${topic.linkText}?`, a: topic.desc },
+            { q: 'How often is this page updated?', a: 'Feeds refresh roughly every 10 minutes. New headlines appear as publishers publish them.' },
+          ];
+          const bodyHtml = `<h1>${esc(topic.h1)}</h1>
+            <p>${esc(topic.intro)}</p>
+            ${newsListHtml(items, 35) || '<p>Headlines are refreshing — check back shortly.</p>'}
+            <p>Headlines auto-refresh from Indian and global finance RSS feeds. Educational only — not investment advice.</p>
+            <p><a href="/pricing/">Go Pro</a> for ad-free browsing and full AI stock insights · <a href="/news">All news</a></p>
+            ${faqHtml(faq)}`;
+          const jsonLd = [websiteLd(), orgLd(), breadcrumbLd(crumb), faqLd(faq)];
+          res.set('Cache-Control', 'public, max-age=300');
+          res.type('html').send(injectSEO(readIndex(), {
+            title: topic.title,
+            description: topic.desc,
+            canonical: SITE_URL + `/news/topic/${topic.slug}`,
+            jsonLd,
+            bodyHtml,
+          }));
+        } catch (_) {
+          res.redirect('/news');
+        }
+      };
+      app.get(`/news/topic/${topic.slug}`, handler);
+      for (const a of topic.aliases || []) {
+        app.get(`/news/topic/${a}`, handler);
+        app.get(`/news/${a}`, (_req, res) => res.redirect(301, `/news/topic/${topic.slug}`));
+      }
+    }
+  } catch (_) { /* news module optional at boot */ }
+
   /* ---- Theme screen pages (/high-dividend-stocks, /value-stocks, …) ---- */
   for (const t of THEMES) {
     const handler = async (req, res) => {
@@ -741,17 +909,43 @@ function registerSEOPages(app) {
   }
 
   /* ---- Sector pages (/stocks/sector/:slug) ---- */
+  const sectorTitle = (sec) => {
+    if (sec.slug === 'bank') {
+      return {
+        title: 'Banking Stocks List India — Best Bank Stocks & Share Prices Live | Arthika',
+        desc: 'Best banking stocks in India with live share prices — HDFC Bank, ICICI, SBI, Kotak and more. Banking sector stocks list NSE with P/E and market cap.',
+        h1: 'Banking Stocks List — NSE India',
+        intro: 'Best bank stocks and banking sector shares on the NSE — live prices, P/E, market cap and dividend yield. Compare HDFC Bank, ICICI Bank, SBI and other top banking stocks in India.',
+      };
+    }
+    if (sec.slug === 'pharma') {
+      return {
+        title: 'Top Pharma Stocks in India — NSE Pharma Share List Live | Arthika',
+        desc: 'Top pharma stocks in India with live share prices — Sun Pharma, Dr Reddy’s, Cipla and more. NSE pharmaceutical companies list with P/E and market cap.',
+        h1: 'Top Pharma Stocks in India — NSE',
+        intro: 'Leading pharmaceutical company shares on the NSE with live prices and valuations. Track top pharma stocks in India and open any name for deeper analysis.',
+      };
+    }
+    return {
+      title: `${sec.name} Stocks List NSE India 2026 — Best ${sec.name} Shares Live | Arthika`,
+      desc: `Best ${sec.name} sector stocks on NSE India with live share price, P/E, market cap and dividend yield. Track top ${sec.kw} stocks and compare them in real time.`,
+      h1: `${sec.name} Sector Stocks — NSE India`,
+      intro: `Top ${sec.kw} stocks listed on the NSE, with live prices, P/E ratios, market caps and dividend yields. Compare the leading ${sec.name} companies in India and open any stock for fundamentals, technicals and an AI read.`,
+    };
+  };
+
   for (const sec of SECTORS) {
-    app.get(`/stocks/sector/${sec.slug}`, async (req, res) => {
+    const handler = async (req, res) => {
       const list = await universe();
       const items = bySymbols(list, sec.symbols);
+      const t = sectorTitle(sec);
       renderListing(res, {
         canonical: `/stocks/sector/${sec.slug}`,
-        title: `${sec.name} Stocks List NSE India 2026 — Best ${sec.name} Shares Live | Arthika`,
-        desc: `Best ${sec.name} sector stocks on NSE India with live share price, P/E, market cap and dividend yield. Track top ${sec.kw} stocks and compare them in real time.`,
-        h1: `${sec.name} Sector Stocks — NSE India`,
+        title: t.title,
+        desc: t.desc,
+        h1: t.h1,
         crumb: [{ name: 'Home', path: '/' }, { name: 'Sectors', path: '/sectors' }, { name: sec.name, path: `/stocks/sector/${sec.slug}` }],
-        intro: `Top ${sec.kw} stocks listed on the NSE, with live prices, P/E ratios, market caps and dividend yields. Compare the leading ${sec.name} companies in India and open any stock for fundamentals, technicals and an AI read.`,
+        intro: t.intro,
         items,
         faq: [
           { q: `Which are the top ${sec.name} stocks in India?`, a: `Leading NSE ${sec.kw} stocks include ${sec.symbols.slice(0, 6).join(', ')} and more. The table above shows their live prices and valuations.` },
@@ -759,28 +953,55 @@ function registerSEOPages(app) {
         ],
         ldName: `${sec.name} stocks`,
       });
-    });
+    };
+    app.get(`/stocks/sector/${sec.slug}`, handler);
+    if (sec.slug === 'bank') {
+      for (const a of ['/banking-stocks', '/bank-stocks', '/best-banking-stocks', '/best-bank-stocks', '/banking-stocks-list']) {
+        app.get(a, handler);
+      }
+    }
+    if (sec.slug === 'pharma') {
+      for (const a of ['/pharma-stocks', '/best-pharma-stocks', '/top-pharma-stocks', '/nse-pharma-stocks']) {
+        app.get(a, handler);
+      }
+    }
   }
 
   /* ---- Index pages (/index/:slug) ---- */
   for (const idx of INDICES) {
-    app.get(`/index/${idx.slug}`, async (req, res) => {
+    const handler = async (req, res) => {
       const list = await universe();
       const items = bySymbols(list, idx.symbols);
+      const isBank = idx.slug === 'nifty-bank';
       renderListing(res, {
         canonical: `/index/${idx.slug}`,
-        title: `${idx.name} Stocks List Today — Live Prices, Weightage & Returns | Arthika`,
-        desc: `${idx.name} constituents with live share prices, change %, P/E and market cap. Track all ${idx.name} index stocks in real time on Arthika.`,
-        h1: `${idx.name} Stocks List — Live`,
+        title: isBank
+          ? 'Bank Nifty Stocks Today — Live Share Price & Constituents | Arthika'
+          : `${idx.name} Stocks List Today — Live Prices, Weightage & Returns | Arthika`,
+        desc: isBank
+          ? 'Bank Nifty share price constituents live — HDFC Bank, ICICI, SBI and all Nifty Bank stocks with today’s change, P/E and market cap.'
+          : `${idx.name} constituents with live share prices, change %, P/E and market cap. Track all ${idx.name} index stocks in real time on Arthika.`,
+        h1: isBank ? 'Bank Nifty Stocks — Live List' : `${idx.name} Stocks List — Live`,
         crumb: [{ name: 'Home', path: '/' }, { name: 'Indices', path: '/sectors' }, { name: idx.name, path: `/index/${idx.slug}` }],
-        intro: `All ${idx.kw} index stocks with live prices, today’s change, P/E and market cap. Monitor the ${idx.name} constituents in real time and open any stock for deeper analysis.`,
+        intro: isBank
+          ? 'Bank Nifty (Nifty Bank) stocks with live share prices and today’s move. Track every banking index constituent and open any stock for fundamentals and AI insight.'
+          : `All ${idx.kw} index stocks with live prices, today’s change, P/E and market cap. Monitor the ${idx.name} constituents in real time and open any stock for deeper analysis.`,
         items,
         faq: [
           { q: `What stocks are in the ${idx.name}?`, a: `The ${idx.name} includes ${idx.symbols.slice(0, 8).join(', ')} among others. The table above lists the constituents with live data.` },
+          ...(isBank
+            ? [{ q: 'What is Bank Nifty today?', a: 'Bank Nifty tracks the largest NSE banking stocks. This page lists those constituents with live prices; check NIFTYBANK on the exchange for the index level.' }]
+            : []),
         ],
         ldName: `${idx.name} constituents`,
       });
-    });
+    };
+    app.get(`/index/${idx.slug}`, handler);
+    if (idx.slug === 'nifty-bank') {
+      for (const a of ['/bank-nifty', '/nifty-bank', '/banknifty', '/bank-nifty-stocks', '/nifty-bank-stocks']) {
+        app.get(a, handler);
+      }
+    }
   }
 
   /* ---- Directory hubs (crawl + internal links) ---- */
@@ -906,7 +1127,7 @@ function registerSEOPages(app) {
     }));
   });
 
-  app.get('/discover/lotsize', async (req, res) => {
+  app.get(['/discover/lotsize', '/fno-lot-size', '/fo-lot-size'], async (req, res) => {
     let rows = [];
     try {
       rows = await stock.getFnoLotSize();
@@ -978,13 +1199,17 @@ function registerSEOPages(app) {
     }));
   });
 
-  app.get('/stocks/:symbol', async (req, res) => {
-    const sym = stock.sym(req.params.symbol);
+  const brandBySymbol = new Map(SHARE_PRICE_BRANDS.map((b) => [b.symbol, b]));
+
+  const stockPage = async (req, res, forcedSym) => {
+    const raw = forcedSym || req.params.symbol;
+    const sym = stock.sym(raw);
     try {
       const [overview, returns] = await Promise.all([
         stock.getStockOverview(sym),
         stock.getReturns(sym).catch(() => ({ stock_return: {} })),
       ]);
+      const brand = brandBySymbol.get(sym);
       const name = overview.company_name || sym;
       const q = overview.quote || {};
       const ltp = q.ltp ?? '—';
@@ -992,14 +1217,18 @@ function registerSEOPages(app) {
       const ret = returns.stock_return || {};
       const lower = sym.toLowerCase();
       const canonical = `${SITE_URL}/stocks/${lower}`;
-      const title = `${name} Stock Analysis & Share Price Today — NSE:${sym} Live | Arthika`;
-      const desc = `${name} (NSE: ${sym}) live share price ₹${fmt(ltp)}, ${fmt(chg)}% today. P/E ${fmt(q.pe)}, market cap ₹${fmt(q.market_cap, 0)} Cr. ${name} stock screener data, fundamentals, AI insight & peer comparison — not investment advice.`;
+      const display = brand ? brand.brand : name;
+      const title = `${display} Share Price Today — NSE:${sym} Live Stock Price | Arthika`;
+      const note = brand?.note ? ` (${brand.note})` : '';
+      const desc = `${display} share price today ₹${fmt(ltp)} (${fmt(chg)}% NSE:${sym})${note}. Live stock price, P/E ${fmt(q.pe)}, market cap ₹${fmt(q.market_cap, 0)} Cr — fundamentals, AI insight & peers. Not investment advice.`;
 
       const faqs = [
-        { q: `What is the share price of ${name} today?`, a: `${name} (NSE: ${sym}) is trading around ₹${fmt(ltp)}, ${fmt(chg)}% on the day.` },
-        { q: `What is the P/E ratio of ${name}?`, a: `${name} has a P/E ratio of ${fmt(q.pe)} with a market capitalisation of ₹${fmt(q.market_cap, 0)} crore.` },
-        { q: `Is ${name} a good stock to buy?`, a: `Arthika shows a ${overview.recommendation || 'hold'} signal for ${name} based on market data. Use the AI insight and screener filters — this is not investment advice.` },
-        { q: `What is the dividend yield of ${name}?`, a: `${name} has a dividend yield of ${q.dividend_yield ? fmt(q.dividend_yield) + '%' : 'not available'}.` },
+        { q: `What is ${display} share price today?`, a: `${display} (NSE: ${sym}) share price today is around ₹${fmt(ltp)}, ${fmt(chg)}% on the day.` },
+        { q: `What is the ${display} stock price on NSE?`, a: `${display} stock price (NSE: ${sym}) is trading near ₹${fmt(ltp)} with a ${fmt(chg)}% change today.` },
+        ...(brand?.faqExtra || []),
+        { q: `What is the P/E ratio of ${display}?`, a: `${display} has a P/E ratio of ${fmt(q.pe)} with a market capitalisation of ₹${fmt(q.market_cap, 0)} crore.` },
+        { q: `Is ${display} a good stock to buy?`, a: `Arthika shows a ${overview.recommendation || 'hold'} signal for ${display} based on market data. Use the AI insight and screener filters — this is not investment advice.` },
+        { q: `What is the dividend yield of ${display}?`, a: `${display} has a dividend yield of ${q.dividend_yield ? fmt(q.dividend_yield) + '%' : 'not available'}.` },
         { q: `How has ${sym} performed recently?`, a: `Returns for ${sym}: 1 day ${fmt(ret.return_1d)}%, 1 week ${fmt(ret.return_5d)}%, 1 month ${fmt(ret.return_1m)}%, 1 year ${fmt(ret.return_1y)}%.` },
       ];
 
@@ -1008,22 +1237,23 @@ function registerSEOPages(app) {
         breadcrumbLd([
           { name: 'Home', path: '/' },
           { name: 'Stocks', path: '/stocks' },
-          { name: sym, path: `/stocks/${lower}` },
+          { name: display, path: `/stocks/${lower}` },
         ]),
         faqLd(faqs),
         {
           '@context': 'https://schema.org',
           '@type': 'Corporation',
-          name,
+          name: brand ? `${brand.brand} (${name})` : name,
+          alternateName: brand?.slugs?.map((s) => s.replace(/-/g, ' ')) || undefined,
           tickerSymbol: `NSE:${sym}`,
           url: canonical,
         },
       ];
 
       const bodyHtml = `
-        <h1>${esc(name)} Share Price <small>(NSE: ${esc(sym)})</small></h1>
-        <p>${esc(name)} live share price is ₹${fmt(ltp)} (${fmt(chg)}% today). Market cap ₹${fmt(q.market_cap, 0)} crore, P/E ${fmt(q.pe)}, dividend yield ${q.dividend_yield ? fmt(q.dividend_yield) + '%' : '—'}. Signal: ${esc(overview.recommendation)}.</p>
-        <h2>${esc(name)} key metrics</h2>
+        <h1>${esc(display)} Share Price Today <small>(NSE: ${esc(sym)})</small></h1>
+        <p>${esc(display)} live share price is ₹${fmt(ltp)} (${fmt(chg)}% today)${brand?.note ? ` — ${esc(brand.note)}` : ''}. Market cap ₹${fmt(q.market_cap, 0)} crore, P/E ${fmt(q.pe)}, dividend yield ${q.dividend_yield ? fmt(q.dividend_yield) + '%' : '—'}. Signal: ${esc(overview.recommendation)}.</p>
+        <h2>${esc(display)} key metrics</h2>
         <table><tbody>
           <tr><td>Last price</td><td>₹${fmt(ltp)}</td></tr>
           <tr><td>Change today</td><td>${fmt(chg)}%</td></tr>
@@ -1040,18 +1270,27 @@ function registerSEOPages(app) {
     } catch (e) {
       res.redirect('/stocks');
     }
-  });
+  };
+
+  for (const entry of SHARE_PRICE_BRANDS) {
+    app.get(sharePricePaths(entry), (req, res) => stockPage(req, res, entry.symbol));
+  }
+  // Extra Zomato path people type with /stocks/ prefix
+  app.get('/stocks/zomato-share-price', (req, res) => stockPage(req, res, 'ETERNAL'));
+  app.get('/stocks/:symbol', (req, res) => stockPage(req, res));
 }
 
 async function buildSitemapUrlList() {
   const urls = [];
-  const HIGH = new Set(['/', '/ai-stock-screener', '/stock-screener', '/news', '/global-markets', '/commodity-prices']);
+  const HIGH = new Set(['/', '/ai-stock-screener', '/stock-screener', '/news', '/global-markets', '/commodity-prices', '/pricing', '/pricing/']);
   for (const hub of HUBS) {
     urls.push(hub.canonical);
     for (const a of hub.aliases || []) urls.push(a);
   }
   urls.push('/app');
   urls.push('/learn/');
+  urls.push('/pricing');
+  urls.push('/pricing/');
   ['/screeners', '/sectors', '/discover'].forEach((p) => urls.push(p));
   THEMES.forEach((t) => {
     urls.push(`/${t.slug}`);
@@ -1059,8 +1298,23 @@ async function buildSitemapUrlList() {
   });
   SECTORS.forEach((s) => urls.push(`/stocks/sector/${s.slug}`));
   INDICES.forEach((i) => urls.push(`/index/${i.slug}`));
+  for (const a of [
+    '/banking-stocks', '/bank-stocks', '/best-banking-stocks', '/best-bank-stocks', '/banking-stocks-list',
+    '/pharma-stocks', '/best-pharma-stocks', '/top-pharma-stocks', '/nse-pharma-stocks',
+    '/bank-nifty', '/nifty-bank', '/banknifty', '/bank-nifty-stocks', '/nifty-bank-stocks',
+    '/fno-lot-size', '/fo-lot-size',
+    '/stocks/zomato-share-price',
+  ]) urls.push(a);
+  SHARE_PRICE_BRANDS.forEach((b) => sharePricePaths(b).forEach((p) => urls.push(p)));
   ['ipo', 'results', 'candlestick', 'ban', 'insider', 'lotsize', 'global', 'commodities']
     .forEach((t) => urls.push(`/discover/${t}`));
+  try {
+    const { getNewsTopics } = require('./news');
+    getNewsTopics().forEach((t) => {
+      urls.push(`/news/topic/${t.slug}`);
+      for (const a of t.aliases || []) urls.push(`/news/topic/${a}`);
+    });
+  } catch (_) {}
   try {
     const list = await universe();
     list.forEach((s) => urls.push(`/stocks/${String(s.symbol).toLowerCase()}`));
@@ -1078,6 +1332,7 @@ async function buildSitemap() {
     if (p === '/') pri = '1.0';
     else if (high.has(p)) pri = '0.95';
     else if (hubCanon.has(p)) pri = '0.85';
+    else if (p.startsWith('/news/topic/')) pri = '0.85';
     else if (p.startsWith('/stocks/') && !p.includes('/sector/')) pri = '0.55';
     else if (p.startsWith('/discover/')) pri = '0.75';
     else pri = '0.7';
@@ -1093,4 +1348,18 @@ function robotsTxt() {
   return `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /shell.html\n\nSitemap: ${SITE_URL}/sitemap.xml\n`;
 }
 
-module.exports = { registerSEOPages, robotsTxt, buildSitemap, buildSitemapUrlList };
+function allSharePriceBrandPaths() {
+  const paths = ['/stocks/zomato-share-price'];
+  SHARE_PRICE_BRANDS.forEach((b) => sharePricePaths(b).forEach((p) => paths.push(p)));
+  return [...new Set(paths)];
+}
+
+module.exports = {
+  registerSEOPages,
+  robotsTxt,
+  buildSitemap,
+  buildSitemapUrlList,
+  SHARE_PRICE_BRANDS,
+  sharePricePaths,
+  allSharePriceBrandPaths,
+};

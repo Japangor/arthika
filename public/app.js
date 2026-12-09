@@ -409,22 +409,61 @@ async function viewAiScreener() {
   } catch { el.innerHTML = '<p class="empty">Unavailable.</p>'; }
 }
 
-async function viewNews() {
-  app.innerHTML = `${heroHTML('Markets News', 'Indian stocks, IPO, commodities, global markets &amp; fintech headlines.')}
+const NEWS_TOPIC_CHIPS = [
+  ['', 'All'],
+  ['india', 'India'],
+  ['nse', 'NSE'],
+  ['ipo', 'IPO'],
+  ['global', 'Global'],
+  ['commodities', 'Commodities'],
+  ['banking', 'Banking'],
+  ['rbi', 'RBI'],
+  ['mutual-funds', 'Mutual funds'],
+  ['fii', 'FII / F&O'],
+  ['forex', 'Rupee'],
+  ['fintech', 'Fintech'],
+];
+
+async function viewNews(initialTag = '') {
+  const topicsHtml = `<div class="news-topics" id="news-topics">${NEWS_TOPIC_CHIPS.map(([t, l]) =>
+    `<a href="/news" data-tag="${esc(t)}" class="${t === initialTag ? 'active' : ''}">${l}</a>`
+  ).join('')}</div>
+  <p class="muted" style="margin:0 0 1rem;font-size:.85rem">SEO topic pages:
+    <a href="/news/topic/indian-stock-market">India</a> ·
+    <a href="/news/topic/ipo-earnings">IPO</a> ·
+    <a href="/news/topic/global-markets">Global</a> ·
+    <a href="/news/topic/commodities-gold-crude">Commodities</a> ·
+    <a href="/news/topic/banking-finance">Banking</a> ·
+    <a href="/news/topic/rbi-macro">RBI</a>
+  </p>`;
+  app.innerHTML = `${heroHTML('Markets News', 'Indian &amp; global finance headlines — NSE, IPO, commodities, Wall Street &amp; more.')}
+    ${topicsHtml}
     ${adSlot('news-top')}
     <div id="news-list">${spinner()}</div>`;
   bindGo(app);
   loadTicker();
   const el = $('#news-list');
-  try {
-    const { data } = await api('/api/news?limit=40');
-    if (!data?.length) { el.innerHTML = '<p class="empty">No headlines right now.</p>'; return; }
-    el.innerHTML = '<div class="news-feed">' + data.map((n) =>
-      `<a class="news-item" href="${esc(n.link)}" target="_blank" rel="noopener">
-        <div class="news-title">${esc(n.title)}</div>
-        <div class="news-meta"><span class="news-src">${esc(n.source)}</span>${n.excerpt ? ' · ' + esc(n.excerpt.slice(0, 120)) : ''}</div>
-      </a>`).join('') + '</div>';
-  } catch { el.innerHTML = '<p class="empty">Could not load news.</p>'; }
+  const load = async (tag) => {
+    el.innerHTML = spinner();
+    try {
+      const q = tag ? `&tag=${encodeURIComponent(tag)}` : '';
+      const { data } = await api(`/api/news?limit=50${q}`);
+      if (!data?.length) { el.innerHTML = '<p class="empty">No headlines for this topic right now.</p>'; return; }
+      el.innerHTML = '<div class="news-feed">' + data.map((n) =>
+        `<a class="news-item" href="${esc(n.link)}" target="_blank" rel="noopener">
+          <div class="news-title">${esc(n.title)}</div>
+          <div class="news-meta"><span class="news-src">${esc(n.source)}</span>${n.excerpt ? ' · ' + esc(n.excerpt.slice(0, 120)) : ''}</div>
+        </a>`).join('') + '</div>';
+    } catch { el.innerHTML = '<p class="empty">Could not load news.</p>'; }
+  };
+  $('#news-topics')?.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-tag]');
+    if (!a) return;
+    e.preventDefault();
+    $('#news-topics').querySelectorAll('a').forEach((x) => x.classList.toggle('active', x === a));
+    load(a.dataset.tag || '');
+  });
+  await load(initialTag);
 }
 /* ------------------------------------------------------------------ */
 /* Screener                                                          */
@@ -725,9 +764,13 @@ async function renderStockTab(tab, symbol, ov) {
       }
       case 'AI Insight': {
         const { data } = await api(`/api/ai/insight/${symbol}`);
+        const truncated = data?.truncated && !proToken();
         return `<div class="ai-box"><h3>✦ AI Insight</h3><p>${aiText(data?.insight)}</p>
           ${AI_DISCLAIMER}
-          <a class="ai-cta" href="${PLAY_URL}" target="_blank" rel="noopener">Get full AI insights in the Arthika app</a></div>`;
+          ${truncated ? `<div class="upgrade-box"><p>You're seeing a free teaser. Unlock the full AI read with Arthika Pro.</p>
+            <a class="ai-cta" href="/pricing/">Upgrade to Pro — from ₹149/mo</a></div>`
+            : `<a class="ai-cta" href="${PLAY_URL}" target="_blank" rel="noopener">Also on the Arthika Android app</a>`}
+          }</div>`;
       }
       case 'About':
         return `<div class="panel"><h2>${esc(ov.company_name || symbol)}</h2>
@@ -752,7 +795,10 @@ async function attachAITeaser(root, symbol) {
   if (!el) return;
   try {
     const { data } = await api(`/api/ai/insight/${symbol}`);
-    el.innerHTML = `<h3>✦ AI Read</h3><p>${aiText(data?.insight)}</p>${AI_DISCLAIMER}`;
+    const truncated = data?.truncated && !proToken();
+    el.innerHTML = `<h3>✦ AI Read</h3><p>${aiText(data?.insight)}</p>${AI_DISCLAIMER}
+      ${truncated ? `<div class="upgrade-box"><p>Full AI insight is a Pro feature.</p>
+        <a class="ai-cta" href="/pricing/">Buy or upgrade Pro</a></div>` : ''}`;
   } catch { el.innerHTML = '<p class="muted">AI insight unavailable.</p>'; }
 }
 
@@ -846,6 +892,7 @@ document.addEventListener('click', (e) => {
 const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.gjam.arthika';
 function mountInstallBanner() {
   try {
+    if (proToken() || document.documentElement.dataset.pro === '1') return;
     const snoozed = Number(localStorage.getItem('arthika.install.snooze') || 0);
     if (snoozed && Date.now() < snoozed) return;
   } catch {}
@@ -853,10 +900,10 @@ function mountInstallBanner() {
   const bar = document.createElement('div');
   bar.className = 'install-banner';
   bar.innerHTML =
-    `<div class="ib-icon">📈</div>` +
-    `<div class="ib-text"><strong>Get the Arthika app</strong>` +
-    `<span>Live NSE screener, alerts &amp; AI insights — free on Android</span></div>` +
-    `<a class="ib-cta" href="${PLAY_URL}" target="_blank" rel="noopener">Install</a>` +
+    `<div class="ib-icon">✦</div>` +
+    `<div class="ib-text"><strong>Go Pro — ad-free + full AI</strong>` +
+    `<span>From ₹149/mo · or get the free Android app</span></div>` +
+    `<a class="ib-cta" href="/pricing/">Upgrade</a>` +
     `<button class="ib-close" aria-label="Dismiss">&times;</button>`;
   document.body.appendChild(bar);
   bar.querySelector('.ib-close').addEventListener('click', () => {

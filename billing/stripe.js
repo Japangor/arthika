@@ -1,4 +1,5 @@
 'use strict';
+const { attachUserToCheckoutParams, grantFromCheckoutSession, grantFromSubscription } = require('../auth/stripe-bridge');
 const store = require('./store');
 
 function cfg() {
@@ -65,16 +66,17 @@ async function priceFor(kind) {
   return price.id;
 }
 
-async function createCheckout({ email, plan }) {
+async function createCheckout({ user, plan }) {
   const stripe = getStripe();
   if (!stripe) throw Object.assign(new Error('Billing is not configured'), { status: 503 });
+  if (!user?.id) throw Object.assign(new Error('Sign in required'), { status: 401 });
   const kind = ['month', 'year', 'lifetime'].includes(plan) ? plan : 'year';
   const price = await priceFor(kind);
   const c = cfg();
-  const params = {
+  let params = {
     mode: PLANS[kind].mode,
     line_items: [{ price, quantity: 1 }],
-    customer_email: email,
+    customer_email: user.email,
     success_url: `${site()}/pricing/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${site()}/pricing/?checkout=cancel`,
     allow_promotion_codes: true,
@@ -85,18 +87,18 @@ async function createCheckout({ email, plan }) {
   } else {
     params.payment_intent_data = { metadata: { app: c.appId, kind } };
   }
+  params = attachUserToCheckoutParams(params, user, { appId: c.appId, kind });
   const session = await stripe.checkout.sessions.create(params);
   return session.url;
 }
 
-async function createPortal({ token }) {
+async function createPortal({ user }) {
   const stripe = getStripe();
   if (!stripe) throw Object.assign(new Error('Billing is not configured'), { status: 503 });
-  const lic = store.getByToken(token);
-  if (!lic?.stripe_customer) throw Object.assign(new Error('No subscription yet'), { status: 400 });
+  if (!user?.stripe_customer) throw Object.assign(new Error('No subscription yet'), { status: 400 });
   const s = await stripe.billingPortal.sessions.create({
-    customer: lic.stripe_customer,
-    return_url: `${site()}/pricing/`,
+    customer: user.stripe_customer,
+    return_url: `${site()}/account/`,
   });
   return s.url;
 }
@@ -105,10 +107,10 @@ function isProToken(token) {
   return Boolean(store.getByToken(token));
 }
 
-async function syncSubscription(sub, emailHint) {
+async function syncSubscription(sub, emailHint, users) {
   const active = ['active', 'trialing', 'past_due'].includes(sub.status);
   const interval = sub.items?.data?.[0]?.price?.recurring?.interval;
-  return store.upsertLicense({
+  const lic = store.upsertLicense({
     email: emailHint || '',
     stripe_customer: String(sub.customer),
     stripe_subscription: sub.id,
@@ -118,9 +120,11 @@ async function syncSubscription(sub, emailHint) {
     external_id: `sub:${sub.id}`,
     source: 'stripe',
   });
+  if (users) grantFromSubscription(users, sub, emailHint);
+  return lic;
 }
 
-async function verifySession(sessionId) {
+async function verifySession(sessionId, { users } = {}) {
   const stripe = getStripe();
   if (!stripe) throw Object.assign(new Error('Billing is not configured'), { status: 503 });
   const session = await stripe.checkout.sessions.retrieve(sessionId);
@@ -132,7 +136,7 @@ async function verifySession(sessionId) {
   let lic;
   if (session.mode === 'subscription' && session.subscription) {
     const sub = await stripe.subscriptions.retrieve(String(session.subscription));
-    lic = await syncSubscription(sub, email);
+    lic = await syncSubscription(sub, email, users);
   } else {
     lic = store.upsertLicense({
       email,
@@ -143,11 +147,12 @@ async function verifySession(sessionId) {
       external_id: `stripe:${sessionId}`,
       source: 'stripe',
     });
+    if (users) grantFromCheckoutSession(users, session, { lifetime: true });
   }
   return { pro: true, token: lic.token, plan: lic.plan, status: lic.status };
 }
 
-async function handleWebhook(rawBody, signature) {
+async function handleWebhook(rawBody, signature, { users } = {}) {
   const stripe = getStripe();
   if (!stripe) throw Object.assign(new Error('Billing is not configured'), { status: 503 });
   const secret = process.env.STRIPE_WEBHOOK_SECRET || '';
@@ -161,7 +166,7 @@ async function handleWebhook(rawBody, signature) {
       const obj = event.data.object;
       if (obj.mode === 'subscription' && obj.subscription) {
         const sub = await stripe.subscriptions.retrieve(String(obj.subscription));
-        await syncSubscription(sub, obj.customer_email || obj.customer_details?.email || '');
+        await syncSubscription(sub, obj.customer_email || obj.customer_details?.email || '', users);
       } else if (obj.mode === 'payment' && (obj.payment_status === 'paid' || obj.status === 'complete')) {
         store.upsertLicense({
           email: obj.customer_email || obj.customer_details?.email || '',
@@ -178,7 +183,7 @@ async function handleWebhook(rawBody, signature) {
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted':
-      await syncSubscription(event.data.object);
+      await syncSubscription(event.data.object, '', users);
       break;
     default:
       break;
