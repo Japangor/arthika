@@ -1345,7 +1345,17 @@ async function buildSitemap() {
 }
 
 function robotsTxt() {
-  return `User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /shell.html\n\nSitemap: ${SITE_URL}/sitemap.xml\n`;
+  return `User-agent: *
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Googlebot-Image
+Allow: /
+
+Sitemap: ${SITE_URL}/sitemap.xml
+`;
 }
 
 function allSharePriceBrandPaths() {

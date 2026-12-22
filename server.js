@@ -31,6 +31,25 @@ const NVIDIA_MODEL = process.env.MODEL || 'openai/gpt-oss-20b';
 
 app.use(cors());
 
+// One indexable host: rail24 is canonical; gjam + www aliases 301 over.
+app.use((req, res, next) => {
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0].trim().split(':')[0].toLowerCase();
+  if (!host) return next();
+  const map = {
+    'arthika.gjam.in': 'arthika.rail24.in',
+    'www.arthika.gjam.in': 'arthika.rail24.in',
+    'www.arthika.rail24.in': 'arthika.rail24.in',
+    'arthika.in': 'arthika.rail24.in',
+    'www.arthika.in': 'arthika.rail24.in',
+  };
+  const preferred = map[host];
+  if (!preferred || preferred === host) return next();
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+    .split(',')[0].trim() || 'https';
+  return res.redirect(301, `${proto}://${preferred}${req.originalUrl || '/'}`);
+});
+
 // Stripe webhooks need the raw body — mount before express.json().
 const billing = require('./billing');
 const { setAuth } = billing;
@@ -489,6 +508,7 @@ app.get('/sitemap.xml', async (req, res) => {
 });
 
 app.get('/robots.txt', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.type('text/plain').send(robotsTxt(req));
 });
 
