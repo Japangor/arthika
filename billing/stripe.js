@@ -152,13 +152,21 @@ async function verifySession(sessionId, { users } = {}) {
   return { pro: true, token: lic.token, plan: lic.plan, status: lic.status };
 }
 
+/** Without a signing secret the body proves nothing, so read the event back from Stripe by its ID. */
+async function eventFromStripe(stripe, rawBody) {
+  let id = '';
+  try { id = String(JSON.parse(rawBody.toString('utf8')).id || ''); } catch { /* not JSON */ }
+  if (!/^evt_\w+$/.test(id)) throw Object.assign(new Error('Unsigned webhook rejected'), { status: 400 });
+  return stripe.events.retrieve(id);
+}
+
 async function handleWebhook(rawBody, signature, { users } = {}) {
   const stripe = getStripe();
   if (!stripe) throw Object.assign(new Error('Billing is not configured'), { status: 503 });
   const secret = process.env.STRIPE_WEBHOOK_SECRET || '';
   const event = secret
     ? stripe.webhooks.constructEvent(rawBody, signature, secret)
-    : JSON.parse(rawBody.toString('utf8'));
+    : await eventFromStripe(stripe, rawBody);
   if (store.eventSeen(event.id)) return { duplicate: true };
 
   switch (event.type) {
@@ -177,6 +185,9 @@ async function handleWebhook(rawBody, signature, { users } = {}) {
           external_id: `stripe:${obj.id}`,
           source: 'stripe',
         });
+        // The return page may never load, so the webhook has to grant it too. Other apps share this
+        // Stripe account: only our own purchases count.
+        if (users && obj.metadata?.app === cfg().appId) grantFromCheckoutSession(users, obj, { lifetime: true });
       }
       break;
     }
