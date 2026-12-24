@@ -154,7 +154,13 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
   if (a) { e.preventDefault(); go(a.getAttribute('href')); }
 });
-window.addEventListener('popstate', () => { dropServerPage(); render(); });
+// Google's ad overlay fires popstate without changing the address: ignore those.
+let shownPath = location.pathname;
+window.addEventListener('popstate', () => {
+  if (location.pathname === shownPath) return;
+  dropServerPage();
+  render();
+});
 
 function setActiveNav(path) {
   document.querySelectorAll('.topnav a, .drawer-nav a').forEach((a) => {
@@ -165,6 +171,7 @@ function setActiveNav(path) {
 
 async function render() {
   const path = location.pathname;
+  shownPath = path;
   setActiveNav(path);
   if (path === '/screener' || path === '/stock-screener' || path === '/free-stock-screener' || path === '/nse-stock-screener' || path === '/indian-stock-screener' || path === '/online-stock-screener') setPageTitle('Stock Screener | Arthika');
   else if (path === '/ai-stock-screener' || path === '/ai-screener' || path === '/ai-stock-screening' || path === '/stock-screener-ai' || path === '/nse-ai-stock-screener') setPageTitle('AI Stock Screener | Arthika');
