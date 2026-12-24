@@ -109,7 +109,8 @@ function marketStatus() {
   return { open, date: ist.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) };
 }
 function heroHTML(title, sub, pill) {
-  return `<section class="hero">${pill || ''}<h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</section>`;
+  const h = document.getElementById('seo-intro') ? 'h2' : 'h1'; // the server already sent this page's h1
+  return `<section class="hero">${pill || ''}<${h}>${title}</${h}>${sub ? `<p class="sub">${sub}</p>` : ''}</section>`;
 }
 /* AI text arrives as plain text with occasional **bold** markdown. */
 function aiText(t) { return esc(t || 'Not available.').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); }
@@ -134,18 +135,26 @@ function trackPage(path) {
     });
   }
 }
+/* The server sends each page with its own title, heading and text. Keep them until the visitor moves to another page. */
+let serverPage = true;
 function setPageTitle(title) {
-  document.title = title;
+  if (!serverPage) document.title = title;
+}
+function dropServerPage() {
+  serverPage = false;
+  document.getElementById('seo-intro')?.remove();
+  document.getElementById('seo-content')?.remove();
 }
 function go(path) {
   history.pushState({}, '', path);
+  dropServerPage();
   render();
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
   if (a) { e.preventDefault(); go(a.getAttribute('href')); }
 });
-window.addEventListener('popstate', render);
+window.addEventListener('popstate', () => { dropServerPage(); render(); });
 
 function setActiveNav(path) {
   document.querySelectorAll('.topnav a, .drawer-nav a').forEach((a) => {
@@ -181,6 +190,11 @@ async function render() {
   if (path === '/results-calendar' || path === '/results') return viewFeed('results');
   if (path === '/fno-ban-list' || path === '/ban-list') return viewFeed('ban');
   if (path === '/stocks' || path === '/nse-stocks') return viewScreener('all');
+  if (serverPage && path !== '/' && document.getElementById('seo-content')) {
+    app.innerHTML = ''; // sector, index and theme lists are already in the page
+    loadTicker();
+    return;
+  }
   return viewHome();
 }
 
@@ -685,8 +699,8 @@ async function viewStock(symbol) {
       <div class="sh-id">
         <span class="avatar lg">${initials(symbol, overview.company_name)}</span>
         <div style="min-width:0">
-          <h1 class="nm">${esc(overview.company_name || symbol)}</h1>
-          <div class="meta">NSE: ${esc(symbol)} · ${esc(q.cap_category || '—')} <span class="pill ${esc(rec)}" title="Model signal — educational only, not advice">${esc(rec)}</span></div>
+          <h2 class="nm">${esc(overview.company_name || symbol)}</h2>
+          <div class="meta">NSE: ${esc(symbol)} · ${esc(q.cap_category || '—')} ${rec === 'hold' ? '' : `<span class="pill ${esc(rec)}" title="Educational only, not advice">AI model: ${esc(rec)}</span>`}</div>
         </div>
       </div>
       <div class="px-row">
@@ -776,9 +790,8 @@ async function renderStockTab(tab, symbol, ov) {
         return `<div class="panel"><h2>${esc(ov.company_name || symbol)}</h2>
           <p class="co">NSE: ${esc(symbol)} · Sector cap: ${esc(q.cap_category || '—')}</p>
           <div class="metric-grid" style="margin-top:1rem">
-            ${metric('Signal', esc(ov.recommendation || '—'))}
             ${metric('Market Cap', crore(q.market_cap))}
-            ${metric('P/E', fmt(q.pe))}
+            ${metric('P/E', num(q.pe) > 0 ? fmt(q.pe) : '—')}
             ${metric('Div Yield', q.dividend_yield ? fmt(q.dividend_yield) + '%' : '—')}
           </div>
           <p class="empty" style="text-align:left;padding-top:1rem">Full company profile, leadership and filings are available in the Arthika app.</p></div>`;

@@ -457,10 +457,9 @@ app.get('/api/cron/indexnow', async (req, res) => {
   }
 });
 
-// Unified SEO refresh: IndexNow + Bing ping + Google Indexing API (priority URLs)
+// Tells IndexNow about the main pages. Google's Indexing API is only for job posts and livestreams, so it isn't used.
 app.get('/api/cron/seo-refresh', async (req, res) => {
   if (!cronAuth(req, res)) return;
-  const includeGoogle = String(req.query.google ?? '1') !== '0';
   const steps = {};
   try {
     let extra = [];
@@ -475,16 +474,6 @@ app.get('/api/cron/seo-refresh', async (req, res) => {
     steps.indexnow.ok = true;
   } catch (e) {
     steps.indexnow = { ok: false, error: e.message };
-  }
-  if (includeGoogle) {
-    try {
-      const { submitGoogleIndexing } = require('./scripts/submit_google_indexing');
-      steps.googleIndexing = await submitGoogleIndexing();
-    } catch (e) {
-      steps.googleIndexing = { ok: false, error: e.message };
-    }
-  } else {
-    steps.googleIndexing = { ok: true, skipped: true };
   }
   try {
     const { buildSitemapUrlList } = require('./seoPages');

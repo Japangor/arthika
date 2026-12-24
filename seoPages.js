@@ -61,6 +61,8 @@ function orgLd() {
     name: BRAND,
     url: SITE_URL + '/',
     description: 'Free AI stock screener for NSE India — live prices, screeners, global markets and AI insights.',
+    parentOrganization: { '@type': 'Organization', name: 'GJAM Technologies', url: 'https://gjam.in/', founder: { '@type': 'Person', name: 'Japan Gor', url: 'https://gjam.in/founder', sameAs: ['https://x.com/japangor', 'https://github.com/japangor'] }, sameAs: ['https://www.linkedin.com/company/gjam', 'https://play.google.com/store/apps/dev?id=6356826102828277953'] },
+    sameAs: [PLAY_URL, 'https://x.com/japangor', 'https://www.linkedin.com/company/gjam'],
   };
 }
 function webAppLd() {
@@ -237,7 +239,7 @@ function relatedNav() {
 }
 
 /* ---------------- SEO injection ---------------- */
-function injectSEO(html, { title, description, canonical, jsonLd, bodyHtml }) {
+function injectSEO(html, { title, description, canonical, jsonLd, bodyHtml, noindex }) {
   const lds = (Array.isArray(jsonLd) ? jsonLd : [jsonLd]).filter(Boolean);
   let out = html
     .replace(/<title>[^<]*<\/title>/i, `<title>${esc(title)}</title>`)
@@ -247,7 +249,7 @@ function injectSEO(html, { title, description, canonical, jsonLd, bodyHtml }) {
   }
   const head =
     `<link rel="canonical" href="${esc(canonical)}">\n` +
-    `<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">\n` +
+    `<meta name="robots" content="${noindex ? 'noindex,follow' : 'index,follow,max-image-preview:large,max-snippet:-1'}">\n` +
     `<meta property="og:type" content="website">\n` +
     `<meta property="og:site_name" content="${BRAND}">\n` +
     `<meta property="og:title" content="${esc(title)}">\n` +
@@ -259,9 +261,12 @@ function injectSEO(html, { title, description, canonical, jsonLd, bodyHtml }) {
     lds.map((l) => `<script type="application/ld+json">${JSON.stringify(l)}</script>`).join('\n') +
     `\n</head>`;
   out = out.replace('</head>', head);
-  const seoBlock = `<article id="seo-content" class="seo-landing">${bodyHtml}${relatedNav()}</article>`;
-  out = out.replace('<body>', `<body>\n${seoBlock}\n`);
-  return out;
+  // The heading and its answer sit above the first ad and the live view; the figures, FAQs and links follow below it.
+  const intro = (bodyHtml.match(/^\s*<h1[\s\S]*?<\/h1>(?:\s*<p[\s\S]*?<\/p>)?/) || [''])[0];
+  const rest = bodyHtml.slice(intro.length);
+  return out
+    .replace('<div class="mkt-slot mkt-slot--banner"', (m) => `<header id="seo-intro">${intro}</header>\n\n  ${m}`)
+    .replace('</main>', () => `</main>\n  <article id="seo-content">${rest}${relatedNav()}</article>`);
 }
 
 /* ---------------- hubs ---------------- */
@@ -792,6 +797,38 @@ function sharePricePaths(entry) {
   return [...new Set(paths)];
 }
 
+/**
+ * What we can truthfully say about a stock right now. A figure the feed didn't send (or a P/E of 0, which only means
+ * "no earnings figure") is left out rather than shown as "—".
+ */
+function stockFacts(q = {}, ret = {}) {
+  const pos = (v) => num(v) > 0;
+  const has = (v) => v !== null && v !== undefined && v !== '' && !Number.isNaN(num(v));
+  const move = (v) => (num(v) === 0 ? 'unchanged' : `${num(v) > 0 ? 'up' : 'down'} ${fmt(Math.abs(num(v)))}%`);
+  const f = {};
+  if (pos(q.ltp)) f.price = `₹${fmt(q.ltp)}`;
+  if (f.price && has(q.change_percent)) f.move = move(q.change_percent);
+  if (pos(q.open) && pos(q.high) && pos(q.low)) f.range = `₹${fmt(q.open)} / ₹${fmt(q.high)} / ₹${fmt(q.low)}`;
+  if (pos(q.low52) && pos(q.high52)) f.year = [`₹${fmt(q.low52)}`, `₹${fmt(q.high52)}`];
+  if (pos(q.market_cap)) f.mcap = `₹${fmt(q.market_cap, 0)} crore`;
+  if (pos(q.pe)) f.pe = fmt(q.pe);
+  if (pos(q.dividend_yield)) f.dividend = `${fmt(q.dividend_yield)}%`;
+  f.returns = [['1 week', ret.return_5d], ['1 month', ret.return_1m], ['1 year', ret.return_1y]].filter(([, v]) => has(v)).map(([k, v]) => [k, move(v)]);
+  return f;
+}
+
+const joinAnd = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '');
+
+/** One or two sentences that answer "what is the share price of X today". */
+function stockOpening(display, sym, f) {
+  if (!f.price) return `We don't have an NSE price for ${display} right now.`;
+  const extra = [f.mcap && `a market cap of ${f.mcap}`, f.pe && `a P/E of ${f.pe}`, f.dividend && `a dividend yield of ${f.dividend}`].filter(Boolean);
+  const year = f.returns.find(([k]) => k === '1 year');
+  return `${display} share price is ${f.price}${f.move ? `, ${f.move} today` : ''} (NSE: ${sym}).`
+    + (extra.length ? ` It has ${joinAnd(extra)}.` : '')
+    + (year && year[1] !== 'unchanged' ? ` The share is ${year[1]} over one year.` : '');
+}
+
 /* ---- Generic renderer for a data-backed listing page ---- */
 function renderListing(res, { canonical, title, desc, h1, crumb, intro, items, faq, ldName }) {
   const table = stockTableHtml(items, 50);
@@ -1211,25 +1248,21 @@ function registerSEOPages(app) {
       ]);
       const brand = brandBySymbol.get(sym);
       const name = overview.company_name || sym;
-      const q = overview.quote || {};
-      const ltp = q.ltp ?? '—';
-      const chg = q.change_percent ?? 0;
-      const ret = returns.stock_return || {};
+      const f = stockFacts(overview.quote, returns.stock_return || {});
       const lower = sym.toLowerCase();
       const canonical = `${SITE_URL}/stocks/${lower}`;
       const display = brand ? brand.brand : name;
       const title = `${display} Share Price Today — NSE:${sym} Live Stock Price | Arthika`;
-      const note = brand?.note ? ` (${brand.note})` : '';
-      const desc = `${display} share price today ₹${fmt(ltp)} (${fmt(chg)}% NSE:${sym})${note}. Live stock price, P/E ${fmt(q.pe)}, market cap ₹${fmt(q.market_cap, 0)} Cr — fundamentals, AI insight & peers. Not investment advice.`;
+      const opening = stockOpening(display, sym, f);
+      const desc = `${opening}${brand?.note ? ` ${brand.note}.` : ''} See the chart, key figures and similar companies.`;
 
       const faqs = [
-        { q: `What is ${display} share price today?`, a: `${display} (NSE: ${sym}) share price today is around ₹${fmt(ltp)}, ${fmt(chg)}% on the day.` },
-        { q: `What is the ${display} stock price on NSE?`, a: `${display} stock price (NSE: ${sym}) is trading near ₹${fmt(ltp)} with a ${fmt(chg)}% change today.` },
+        ...(f.price ? [{ q: `What is ${display} share price today?`, a: `${display} (NSE: ${sym}) is at ${f.price}${f.move ? `, ${f.move} today` : ''}. Prices on this page can be a few minutes behind the exchange.` }] : []),
         ...(brand?.faqExtra || []),
-        { q: `What is the P/E ratio of ${display}?`, a: `${display} has a P/E ratio of ${fmt(q.pe)} with a market capitalisation of ₹${fmt(q.market_cap, 0)} crore.` },
-        { q: `Is ${display} a good stock to buy?`, a: `Arthika shows a ${overview.recommendation || 'hold'} signal for ${display} based on market data. Use the AI insight and screener filters — this is not investment advice.` },
-        { q: `What is the dividend yield of ${display}?`, a: `${display} has a dividend yield of ${q.dividend_yield ? fmt(q.dividend_yield) + '%' : 'not available'}.` },
-        { q: `How has ${sym} performed recently?`, a: `Returns for ${sym}: 1 day ${fmt(ret.return_1d)}%, 1 week ${fmt(ret.return_5d)}%, 1 month ${fmt(ret.return_1m)}%, 1 year ${fmt(ret.return_1y)}%.` },
+        ...(f.year ? [{ q: `What is the 52-week high and low of ${display}?`, a: `Over the past 52 weeks ${display} has traded between ${f.year[0]} and ${f.year[1]}.` }] : []),
+        ...(f.pe ? [{ q: `What is the P/E ratio of ${display}?`, a: `${display} has a P/E of ${f.pe}: investors pay about ₹${f.pe} for every ₹1 of yearly profit.` }] : []),
+        ...(f.dividend ? [{ q: `Does ${display} pay a dividend?`, a: `Yes. The dividend yield is ${f.dividend} at the current price.` }] : []),
+        ...(f.returns.length ? [{ q: `How has ${display} performed recently?`, a: `${display} is ${joinAnd(f.returns.map(([k, v]) => `${v} over ${k}`))}.` }] : []),
       ];
 
       const jsonLd = [
@@ -1239,7 +1272,7 @@ function registerSEOPages(app) {
           { name: 'Stocks', path: '/stocks' },
           { name: display, path: `/stocks/${lower}` },
         ]),
-        faqLd(faqs),
+        faqs.length ? faqLd(faqs) : null,
         {
           '@context': 'https://schema.org',
           '@type': 'Corporation',
@@ -1250,23 +1283,21 @@ function registerSEOPages(app) {
         },
       ];
 
+      const rows = [
+        ['Last price', f.price], ['Change today', f.move], ['Open / high / low', f.range],
+        ['52-week low / high', f.year && f.year.join(' / ')], ['Market cap', f.mcap], ['P/E ratio', f.pe],
+        ['Dividend yield', f.dividend], ...f.returns.map(([k, v]) => [`${k} change`, v]),
+      ].filter(([, v]) => v);
       const bodyHtml = `
         <h1>${esc(display)} Share Price Today <small>(NSE: ${esc(sym)})</small></h1>
-        <p>${esc(display)} live share price is ₹${fmt(ltp)} (${fmt(chg)}% today)${brand?.note ? ` — ${esc(brand.note)}` : ''}. Market cap ₹${fmt(q.market_cap, 0)} crore, P/E ${fmt(q.pe)}, dividend yield ${q.dividend_yield ? fmt(q.dividend_yield) + '%' : '—'}. Signal: ${esc(overview.recommendation)}.</p>
-        <h2>${esc(display)} key metrics</h2>
-        <table><tbody>
-          <tr><td>Last price</td><td>₹${fmt(ltp)}</td></tr>
-          <tr><td>Change today</td><td>${fmt(chg)}%</td></tr>
-          <tr><td>Open / High / Low</td><td>₹${fmt(q.open)} / ₹${fmt(q.high)} / ₹${fmt(q.low)}</td></tr>
-          <tr><td>Market cap</td><td>₹${fmt(q.market_cap, 0)} Cr</td></tr>
-          <tr><td>P/E ratio</td><td>${fmt(q.pe)}</td></tr>
-          <tr><td>Dividend yield</td><td>${q.dividend_yield ? fmt(q.dividend_yield) + '%' : '—'}</td></tr>
-          <tr><td>1Y return</td><td>${fmt(ret.return_1y)}%</td></tr>
-        </tbody></table>
-        ${faqHtml(faqs)}
+        <p>${esc(opening)}${brand?.note ? ` ${esc(brand.note)}.` : ''}</p>
+        ${rows.length ? `<h2>${esc(display)} key figures</h2>
+        <table><tbody>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</tbody></table>` : ''}
+        <p>This page is for information only. It is not investment advice.</p>
+        ${faqs.length ? faqHtml(faqs) : ''}
       `;
 
-      res.type('html').send(injectSEO(readIndex(), { title, description: desc, canonical, jsonLd, bodyHtml }));
+      res.type('html').send(injectSEO(readIndex(), { title, description: desc, canonical, jsonLd, bodyHtml, noindex: !f.price }));
     } catch (e) {
       res.redirect('/stocks');
     }
@@ -1280,45 +1311,29 @@ function registerSEOPages(app) {
   app.get('/stocks/:symbol', (req, res) => stockPage(req, res));
 }
 
-async function buildSitemapUrlList() {
-  const urls = [];
-  const HIGH = new Set(['/', '/ai-stock-screener', '/stock-screener', '/news', '/global-markets', '/commodity-prices', '/pricing', '/pricing/']);
-  for (const hub of HUBS) {
-    urls.push(hub.canonical);
-    for (const a of hub.aliases || []) urls.push(a);
-  }
-  urls.push('/app');
-  urls.push('/learn/');
-  urls.push('/pricing');
-  urls.push('/pricing/');
-  ['/screeners', '/sectors', '/discover'].forEach((p) => urls.push(p));
-  THEMES.forEach((t) => {
-    urls.push(`/${t.slug}`);
-    for (const a of t.aliases || []) urls.push(`/${a}`);
-  });
-  SECTORS.forEach((s) => urls.push(`/stocks/sector/${s.slug}`));
-  INDICES.forEach((i) => urls.push(`/index/${i.slug}`));
-  for (const a of [
-    '/banking-stocks', '/bank-stocks', '/best-banking-stocks', '/best-bank-stocks', '/banking-stocks-list',
-    '/pharma-stocks', '/best-pharma-stocks', '/top-pharma-stocks', '/nse-pharma-stocks',
-    '/bank-nifty', '/nifty-bank', '/banknifty', '/bank-nifty-stocks', '/nifty-bank-stocks',
-    '/fno-lot-size', '/fo-lot-size',
-    '/stocks/zomato-share-price',
-  ]) urls.push(a);
-  SHARE_PRICE_BRANDS.forEach((b) => sharePricePaths(b).forEach((p) => urls.push(p)));
-  ['ipo', 'results', 'candlestick', 'ban', 'insider', 'lotsize', 'global', 'commodities']
-    .forEach((t) => urls.push(`/discover/${t}`));
+/** Canonical addresses only. Alternative spellings still work, but point Google at the main page. */
+function hubPaths() {
+  const urls = [
+    ...HUBS.map((h) => h.canonical),
+    '/app', '/learn/', '/pricing/', '/screeners', '/sectors', '/discover',
+    ...THEMES.map((t) => `/${t.slug}`),
+    ...SECTORS.map((s) => `/stocks/sector/${s.slug}`),
+    ...INDICES.map((i) => `/index/${i.slug}`),
+    ...SHARE_PRICE_BRANDS.map((b) => `/stocks/${String(b.symbol).toLowerCase()}`),
+  ];
   try {
-    const { getNewsTopics } = require('./news');
-    getNewsTopics().forEach((t) => {
-      urls.push(`/news/topic/${t.slug}`);
-      for (const a of t.aliases || []) urls.push(`/news/topic/${a}`);
-    });
+    require('./news').getNewsTopics().forEach((t) => urls.push(`/news/topic/${t.slug}`));
   } catch (_) {}
+  return [...new Set(urls)];
+}
+
+async function buildSitemapUrlList() {
+  const urls = hubPaths();
   try {
     const list = await universe();
-    list.forEach((s) => urls.push(`/stocks/${String(s.symbol).toLowerCase()}`));
+    list.forEach((s) => urls.push(`/stocks/${encodeURIComponent(String(s.symbol).toLowerCase())}`));
   } catch (_) {}
+  const HIGH = new Set(['/', '/ai-stock-screener', '/stock-screener', '/news', '/global-markets', '/commodity-prices', '/pricing/']);
   return { paths: [...new Set(urls)], high: HIGH };
 }
 
@@ -1358,18 +1373,14 @@ Sitemap: ${SITE_URL}/sitemap.xml
 `;
 }
 
-function allSharePriceBrandPaths() {
-  const paths = ['/stocks/zomato-share-price'];
-  SHARE_PRICE_BRANDS.forEach((b) => sharePricePaths(b).forEach((p) => paths.push(p)));
-  return [...new Set(paths)];
-}
-
 module.exports = {
   registerSEOPages,
   robotsTxt,
   buildSitemap,
   buildSitemapUrlList,
+  hubPaths,
   SHARE_PRICE_BRANDS,
   sharePricePaths,
-  allSharePriceBrandPaths,
+  stockFacts,
+  stockOpening,
 };

@@ -65,7 +65,21 @@ button { font: inherit; color: inherit; }
 .muted { color: var(--muted); }
 .up { color: var(--green); } .down { color: var(--red); }
 .hidden { display: none !important; }
-#seo-content { display: none; }
+#seo-intro, #seo-content { max-width: 1240px; margin: 0 auto; padding: 1.1rem 1rem 0; }
+#seo-intro:empty { display: none; }
+#seo-intro h1 { font-size: clamp(1.35rem, 4.5vw, 1.9rem); line-height: 1.2; letter-spacing: -0.02em; }
+#seo-intro h1 small { font-size: 0.6em; color: var(--muted); font-weight: 500; white-space: nowrap; }
+#seo-intro p { margin-top: 0.45rem; max-width: 70ch; }
+#seo-content { padding-bottom: 1.5rem; }
+#seo-content h2 { font-size: 1.1rem; margin: 1.6rem 0 0.6rem; }
+#seo-content h3 { font-size: 1rem; margin: 1rem 0 0.25rem; }
+#seo-content p { max-width: 70ch; color: var(--muted); }
+#seo-content a { text-decoration: underline; text-underline-offset: 3px; }
+#seo-content table { display: block; overflow-x: auto; border-collapse: collapse; max-width: 100%; }
+#seo-content td, #seo-content th { padding: 0.5rem 1.25rem 0.5rem 0; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+#seo-content td:first-child { white-space: normal; }
+#seo-content td:last-child, #seo-content th:last-child { padding-right: 0; }
+#seo-content ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem; }
 
 /* ---------------------------------------------------------------------
    Header — floating rounded card
@@ -207,8 +221,8 @@ main { max-width: 1240px; margin: 0 auto; padding: 1.25rem 1rem; }
 .live-pill.live::before { animation: pulse 1.6s ease-in-out infinite; }
 .live-pill.closed { background: var(--surface2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
 @keyframes pulse { 50% { opacity: 0.3; } }
-.hero h1 { font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
-.hero h1 em { font-style: normal; color: inherit; }
+.hero h1, .hero h2 { font-size: clamp(1.5rem, 4vw, 2rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
+.hero h1 em, .hero h2 em { font-style: normal; color: inherit; }
 .hero .sub { color: var(--muted); margin-top: 0.3rem; font-size: 0.95rem; }
 
 .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin: 2rem 0 0.9rem; flex-wrap: wrap; }
